@@ -1,0 +1,272 @@
+import { ArrowRight, ChevronRight, FlaskConical, GitBranch, Inbox, Search, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { api } from './api'
+import type { ContainerType, Sample, SampleDetail, SampleType, Status, Workflow } from './api'
+
+export const statuses: Record<Status, string> = {
+  unassigned: 'Unassigned',
+  'in-progress': 'In progress',
+  completed: 'Completed',
+  failed: 'Failed',
+}
+
+const sampleTypes: Record<SampleType, string> = {
+  blood: 'Blood',
+  tissue: 'Tissue',
+  plasma: 'Plasma',
+  other: 'Other',
+}
+
+const containers: Record<ContainerType, string> = {
+  tube: 'Tube',
+  '96-well-plate': '96-well plate',
+  other: 'Other',
+}
+
+const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+const timeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' })
+
+export function StatusBadge({ status }: { status: Status }) {
+  return <span className={'status status-' + status}><span />{statuses[status]}</span>
+}
+
+interface SampleListProps {
+  title: string
+  samples: Sample[]
+  selected: number | null
+  search: string
+  onSearch: (search: string) => void
+  onSelect: (sample: Sample) => void
+}
+
+export function SampleList({ title, samples, selected, search, onSearch, onSelect }: SampleListProps) {
+  const query = search.trim().toLowerCase()
+  const matches = samples.filter((sample) =>
+    [sample.accession, sampleTypes[sample.sample_type], containers[sample.container_type]]
+      .some((value) => value.toLowerCase().includes(query)),
+  )
+
+  return (
+    <section className="panel queue" aria-labelledby="queue-title">
+      <div className="panel-heading">
+        <h2 id="queue-title">{title}</h2>
+        <span className="count">{matches.length}</span>
+      </div>
+      <div className="search-wrap">
+        <label className="search">
+          <Search size={16} aria-hidden="true" />
+          <input type="search" aria-label="Search samples" placeholder="Search by ID, type or container"
+            value={search} onChange={(event) => onSearch(event.target.value)} />
+        </label>
+      </div>
+      <div className="queue-labels" aria-hidden="true"><span>Sample</span><span>Status</span></div>
+      {matches.length === 0 ? (
+        <div className="empty"><Inbox size={23} /><p>{query ? 'No matching samples' : 'No samples in this queue'}</p></div>
+      ) : (
+        <ul className="sample-list">
+          {matches.map((sample) => (
+            <li key={sample.id}>
+              <button type="button" className={'sample-row' + (selected === sample.id ? ' selected' : '')}
+                aria-current={selected === sample.id ? 'true' : undefined} onClick={() => onSelect(sample)}>
+                <span className="sample-icon"><FlaskConical size={17} aria-hidden="true" /></span>
+                <span className="sample-row-main">
+                  <strong>{sample.accession}</strong>
+                  <small>{sampleTypes[sample.sample_type]} <span aria-hidden="true">·</span> {containers[sample.container_type]}</small>
+                </span>
+                <StatusBadge status={sample.status} />
+                <ChevronRight className="row-chevron" size={15} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+type Mutate = (action: () => Promise<SampleDetail>, targetId?: number) => Promise<boolean>
+
+export function SampleRecord({ sample, workflows, busy, mutate }: {
+  sample: SampleDetail
+  workflows: Workflow[]
+  busy: boolean
+  mutate: Mutate
+}) {
+  const [target, setTarget] = useState('')
+  const [workflowId, setWorkflowId] = useState('')
+  const run = sample.run
+  const current = run?.workflow.steps[run.current_step]
+  const next = run && current ? current.next : []
+  const selectedStep = run?.workflow.steps[target]
+  const selectedWorkflowId = workflowId || (workflows[0] ? String(workflows[0].id) : '')
+
+  function assign(event: FormEvent) {
+    event.preventDefault()
+    void mutate(() => api.assign(sample.id, Number(selectedWorkflowId)), sample.id)
+  }
+
+  async function transition(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!run || !target) return
+    const data = new FormData(event.currentTarget)
+    const number = (key: string) => data.get(key) === '' ? null : Number(data.get(key))
+    await mutate(() => api.transition(sample.id, {
+      revision: run.revision,
+      to_step: target,
+      note: String(data.get('note') ?? '').trim() || null,
+      volume_ul: number('volume'),
+      concentration_ng_ul: number('concentration'),
+    }), sample.id)
+  }
+
+  return (
+    <section className="panel record" aria-labelledby="record-title">
+      <div className="record-heading">
+        <div className="record-identity">
+          <span className="record-icon"><FlaskConical size={22} aria-hidden="true" /></span>
+          <div><div className="record-label">Sample record</div><h2 id="record-title">{sample.accession}</h2></div>
+        </div>
+        <StatusBadge status={sample.status} />
+      </div>
+      <dl className="facts">
+        <div><dt>Sample type</dt><dd>{sampleTypes[sample.sample_type]}</dd></div>
+        <div><dt>Container</dt><dd>{containers[sample.container_type]}</dd></div>
+        <div><dt>Received</dt><dd>{dateFormat.format(new Date(sample.received_at))}</dd></div>
+        <div><dt>Expires</dt><dd>{sample.expires_on ? dateFormat.format(new Date(sample.expires_on + 'T00:00:00')) : '—'}</dd></div>
+      </dl>
+
+      <div className="record-section">
+        <h3>Workflow</h3>
+        {run ? (
+          <>
+            <div className="workflow-summary">
+              <GitBranch size={18} aria-hidden="true" />
+              <div><strong>{run.workflow.name}</strong><small>Version {run.workflow.version}</small></div>
+              <span className="current-step">{current?.label}</span>
+            </div>
+            {next.length > 0 && (
+              <form className="transition-form" onSubmit={transition}>
+                <label>Next step
+                  <select value={target} onChange={(event) => setTarget(event.target.value)} required>
+                    <option value="">Choose a step</option>
+                    {next.map((step) => <option key={step} value={step}>{run.workflow.steps[step].label}</option>)}
+                  </select>
+                </label>
+                {selectedStep && (
+                  <>
+                    <div className="form-grid">
+                      <label>Volume (µL)<input name="volume" type="number" min="0" step="any" /></label>
+                      <label>Concentration (ng/µL)<input name="concentration" type="number" min="0" step="any" /></label>
+                    </div>
+                    <label>{selectedStep.status === 'failed' ? 'Failure reason' : 'Note (optional)'}
+                      <textarea name="note" rows={2} maxLength={500} required={selectedStep.status === 'failed'} />
+                    </label>
+                    <button className="button primary" type="submit" disabled={busy}>Move sample <ArrowRight size={15} /></button>
+                  </>
+                )}
+              </form>
+            )}
+          </>
+        ) : (
+          <form className="assign-form" onSubmit={assign}>
+            <label className="sr-only" htmlFor="workflow-choice">Workflow to assign</label>
+            <select id="workflow-choice" value={selectedWorkflowId} onChange={(event) => setWorkflowId(event.target.value)}
+              disabled={!workflows.length}>
+              {workflows.length ? workflows.map((workflow) => (
+                <option key={workflow.id} value={workflow.id}>{workflow.name} · v{workflow.version}</option>
+              )) : <option value="">No workflows available</option>}
+            </select>
+            <button className="button primary" type="submit" disabled={busy || !selectedWorkflowId}>
+              Assign workflow <ArrowRight size={15} />
+            </button>
+          </form>
+        )}
+      </div>
+
+      <div className="record-section">
+        <h3>Activity</h3>
+        <ol className="timeline">
+          {run && [...run.events].reverse().map((event) => (
+            <li key={event.id}>
+              <span className={'activity-dot status-' + run.workflow.steps[event.to_step].status} />
+              <div>
+                <strong>{event.from_step ? 'Moved to ' + run.workflow.steps[event.to_step].label : 'Workflow assigned'}</strong>
+                <EventTime date={event.occurred_at} actor={event.actor.name} />
+                {event.note && <p>{event.note}</p>}
+                <div className="measurements">
+                  {event.volume_ul !== null && <span>{event.volume_ul} µL</span>}
+                  {event.concentration_ng_ul !== null && <span>{event.concentration_ng_ul} ng/µL</span>}
+                </div>
+              </div>
+            </li>
+          ))}
+          <li><span className="activity-dot status-unassigned" />
+            <div><strong>Sample received</strong><EventTime date={sample.received_at} actor={sample.received_by.name} /></div>
+          </li>
+        </ol>
+      </div>
+    </section>
+  )
+}
+
+function EventTime({ date, actor }: { date: string; actor: string }) {
+  const time = new Date(date)
+  return <div className="event-meta">{actor} <span aria-hidden="true">·</span> <time dateTime={date}>{dateFormat.format(time)}, {timeFormat.format(time)}</time></div>
+}
+
+export function NewSampleDialog({ busy, error, onClose, mutate }: {
+  busy: boolean
+  error: string
+  onClose: () => void
+  mutate: Mutate
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const saved = await mutate(() => api.register({
+      accession: String(data.get('accession')),
+      sample_type: data.get('sample_type') as SampleType,
+      container_type: data.get('container_type') as ContainerType,
+      expires_on: String(data.get('expires_on') ?? '') || null,
+    }))
+    if (saved) onClose()
+  }
+
+  return (
+    <dialog ref={dialog} aria-labelledby="new-sample-title" onCancel={(event) => {
+      event.preventDefault()
+      if (!busy) onClose()
+    }}>
+      <form className="new-sample-form" onSubmit={submit}>
+        <div className="dialog-heading">
+          <div><h2 id="new-sample-title">Register sample</h2><p>Enter the sample details at receipt.</p></div>
+          <button className="icon-button" type="button" aria-label="Close registration" disabled={busy} onClick={onClose}><X size={21} /></button>
+        </div>
+        {error && <div className="notice error" role="alert">{error}</div>}
+        <label>Sample ID
+          <input autoFocus name="accession" placeholder="e.g. OL-1005" maxLength={40} required aria-describedby="sample-id-help" />
+          <small id="sample-id-help">Use letters, numbers, and hyphens.</small>
+        </label>
+        <div className="form-grid">
+          <label>Sample type<select name="sample_type" defaultValue="" required><option value="" disabled>Select a type</option><Options values={sampleTypes} /></select></label>
+          <label>Container<select name="container_type" defaultValue="" required><option value="" disabled>Select a container</option><Options values={containers} /></select></label>
+        </div>
+        <label>Expiration date (optional)<input type="date" name="expires_on" /></label>
+        <div className="dialog-actions">
+          <button type="button" className="button secondary" disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="submit" className="button primary" disabled={busy}>{busy ? 'Registering…' : 'Register sample'}</button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
+function Options({ values }: { values: Record<string, ReactNode> }) {
+  return Object.entries(values).map(([value, label]) => <option key={value} value={value}>{label}</option>)
+}

@@ -1,0 +1,57 @@
+name: openlims
+
+x-backend: &backend
+  build: ./backend
+  environment:
+    DATABASE_URL: postgresql+psycopg://openlims:openlims@db:5432/openlims
+    OPENLIMS_DEMO_MODE: "1"
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: openlims
+      POSTGRES_PASSWORD: openlims
+      POSTGRES_DB: openlims
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "openlims", "-d", "openlims"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *backend
+    command: ["sh", "-ec", "alembic upgrade head && python -m app.seed --examples"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: ./frontend
+      target: development
+    environment:
+      OPENLIMS_API_URL: http://api:8000
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

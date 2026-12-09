@@ -1,0 +1,99 @@
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+SampleType = Literal["blood", "tissue", "plasma", "other"]
+ContainerType = Literal["tube", "96-well-plate", "other"]
+Status = Literal["unassigned", "in-progress", "completed", "failed"]
+Accession = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9-]{0,39}$")]
+Measurement = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
+class SampleCreate(BaseModel):
+    accession: Accession
+    sample_type: SampleType
+    container_type: ContainerType
+    expires_on: date | None = None
+
+    @field_validator("accession", mode="before")
+    @classmethod
+    def normalize_accession(cls, value):
+        return value.strip().upper() if isinstance(value, str) else value
+
+
+class WorkflowAssignment(BaseModel):
+    workflow_id: int
+
+
+class Transition(BaseModel):
+    revision: Annotated[int, Field(ge=1)]
+    to_step: Annotated[str, Field(min_length=1, max_length=50)]
+    note: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None
+    ) = None
+    volume_ul: Measurement | None = None
+    concentration_ng_ul: Measurement | None = None
+
+
+class UserView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    name: str
+
+
+class StepView(BaseModel):
+    label: str
+    status: Literal["in-progress", "completed", "failed"]
+    next: list[str]
+
+
+class WorkflowView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str
+    version: int
+    initial_step: str
+    steps: dict[str, StepView]
+
+
+class SampleView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    accession: str
+    sample_type: SampleType
+    container_type: ContainerType
+    received_at: datetime
+    expires_on: date | None
+    status: Status
+    current_step_label: str | None
+
+
+class EventView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    from_step: str | None
+    to_step: str
+    actor: UserView
+    occurred_at: datetime
+    note: str | None
+    volume_ul: float | None
+    concentration_ng_ul: float | None
+
+
+class RunView(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    workflow: WorkflowView
+    current_step: str
+    revision: int
+    events: list[EventView]
+
+
+class SampleDetail(SampleView):
+    received_by: UserView
+    run: RunView | None
