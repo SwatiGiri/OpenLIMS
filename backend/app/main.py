@@ -1,39 +1,78 @@
 import os
-from contextlib import asynccontextmanager
-from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
-from .db import database_session, engine
+from . import admin, auth, inventory, workflow_authoring
+from .auth import Admin, CurrentUser, LabOperator
+from .db import Database
 from .models import Sample, Workflow, WorkflowRun
 from .schemas import (
     SampleCreate,
     SampleDetail,
     SampleView,
+    StepRequirements,
     Transition,
     WorkflowAssignment,
+    WorkflowRequirements,
     WorkflowView,
 )
-from .workflow import StaleRunError, advance_workflow, assign_workflow, demo_user
+from .workflow import StaleRunError, advance_workflow, assign_workflow
 
-Database = Annotated[Session, Depends(database_session)]
+app = FastAPI(title="OpenLIMS")
+app.include_router(auth.router)
+app.include_router(admin.router)
+app.include_router(inventory.router)
+app.include_router(workflow_authoring.router)
+
+origins = (
+    {os.environ["OPENLIMS_ORIGIN"].rstrip("/")}
+    if os.getenv("OPENLIMS_ORIGIN")
+    else set()
+)
+if auth.DEMO_MODE:
+    origins.update(
+        f"http://{host}:{port}"
+        for host in ("localhost", "127.0.0.1")
+        for port in (5173, 8000)
+    )
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    if os.getenv("OPENLIMS_DEMO_MODE") != "1":
-        raise RuntimeError(
-            "This build requires OPENLIMS_DEMO_MODE=1 for its local demo user."
+@app.middleware("http")
+async def protect_browser_requests(request: Request, call_next):
+    if not request.url.path.startswith("/api/"):
+        return await call_next(request)
+
+    if (
+        request.method not in {"GET", "HEAD", "OPTIONS"}
+        and request.headers.get("origin") not in origins
+    ):
+        response = JSONResponse(
+            {"detail": "This request must come from the OpenLIMS workspace."},
+            status_code=403,
         )
-    with Session(engine) as session:
-        demo_user(session)
-    yield
+    else:
+        response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
-app = FastAPI(title="OpenLIMS", lifespan=lifespan)
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    if request.url.path.startswith(("/api/auth/", "/api/admin/")):
+        # Validation responses can otherwise echo credentials from the request.
+        details = [
+            {key: issue[key] for key in ("type", "loc", "msg")}
+            for issue in error.errors()
+        ]
+        return JSONResponse({"detail": details}, status_code=422)
+
+    return await request_validation_exception_handler(request, error)
 
 
 @app.get("/api/health")
@@ -81,7 +120,7 @@ def get_sample(session: Session, sample_id: int, *, lock: bool = False) -> Sampl
 
 
 @app.get("/api/workflows")
-def list_workflows(session: Database) -> list[WorkflowView]:
+def list_workflows(session: Database, _user: CurrentUser) -> list[WorkflowView]:
     return list(
         session.scalars(
             select(Workflow).order_by(Workflow.name, Workflow.version.desc())
@@ -89,8 +128,56 @@ def list_workflows(session: Database) -> list[WorkflowView]:
     )
 
 
+@app.post("/api/workflows/{workflow_id}/versions", status_code=201)
+def publish_workflow_requirements(
+    workflow_id: int, body: WorkflowRequirements, session: Database, _actor: Admin
+) -> WorkflowView:
+    workflow = session.scalar(
+        select(Workflow).where(Workflow.id == workflow_id).with_for_update()
+    )
+    if workflow is None:
+        raise HTTPException(404, "Workflow not found.")
+    newer = session.scalar(
+        select(Workflow.id)
+        .where(Workflow.code == workflow.code, Workflow.version > workflow.version)
+        .limit(1)
+    )
+    if newer is not None:
+        raise HTTPException(
+            409, "A newer workflow version is available. Edit its requirements."
+        )
+
+    steps = dict(workflow.steps)
+    for step_id, requirements in body.steps.items():
+        step = steps.get(step_id)
+        if step is None or step["status"] != "in-progress" or not step["next"]:
+            raise HTTPException(
+                422, "Requirements can only be set on steps that can be processed."
+            )
+        if StepRequirements.model_validate(step) != requirements:
+            steps[step_id] = {**step, **requirements.model_dump()}
+    if steps == workflow.steps:
+        raise HTTPException(
+            422, "Change at least one step requirement before publishing."
+        )
+
+    new_version = Workflow(
+        code=workflow.code,
+        version=workflow.version + 1,
+        name=workflow.name,
+        description=workflow.description,
+        initial_step=workflow.initial_step,
+        steps=steps,
+    )
+    session.add(new_version)
+    session.flush()
+    result = WorkflowView.model_validate(new_version)
+    session.commit()
+    return result
+
+
 @app.get("/api/samples")
-def list_samples(session: Database) -> list[SampleView]:
+def list_samples(session: Database, _user: CurrentUser) -> list[SampleView]:
     query = (
         select(Sample)
         .options(selectinload(Sample.run))
@@ -100,10 +187,12 @@ def list_samples(session: Database) -> list[SampleView]:
 
 
 @app.post("/api/samples", status_code=201)
-def register_sample(body: SampleCreate, session: Database) -> SampleDetail:
+def register_sample(
+    body: SampleCreate, session: Database, actor: LabOperator
+) -> SampleDetail:
     statement = (
         insert(Sample)
-        .values(**body.model_dump(), received_by_id=demo_user(session).id)
+        .values(**body.model_dump(), received_by_id=actor.id)
         .on_conflict_do_nothing(index_elements=[Sample.accession])
         .returning(Sample.id)
     )
@@ -117,13 +206,13 @@ def register_sample(body: SampleCreate, session: Database) -> SampleDetail:
 
 
 @app.get("/api/samples/{sample_id}")
-def read_sample(sample_id: int, session: Database) -> SampleDetail:
+def read_sample(sample_id: int, session: Database, _user: CurrentUser) -> SampleDetail:
     return sample_detail(get_sample(session, sample_id))
 
 
 @app.post("/api/samples/{sample_id}/workflow", status_code=201)
 def start_run(
-    sample_id: int, body: WorkflowAssignment, session: Database
+    sample_id: int, body: WorkflowAssignment, session: Database, actor: LabOperator
 ) -> SampleDetail:
     sample = get_sample(session, sample_id, lock=True)
     if sample.run is not None:
@@ -133,7 +222,7 @@ def start_run(
     if workflow is None:
         raise HTTPException(404, "Workflow not found.")
 
-    session.add(assign_workflow(sample, workflow, demo_user(session)))
+    session.add(assign_workflow(sample, workflow, actor))
     session.flush()
     result = sample_detail(sample)
     session.commit()
@@ -142,14 +231,14 @@ def start_run(
 
 @app.post("/api/samples/{sample_id}/transitions")
 def record_transition(
-    sample_id: int, body: Transition, session: Database
+    sample_id: int, body: Transition, session: Database, actor: LabOperator
 ) -> SampleDetail:
     sample = get_sample(session, sample_id, lock=True)
     if sample.run is None:
         raise HTTPException(409, "Assign a workflow before moving this sample.")
 
     try:
-        advance_workflow(sample.run, body, demo_user(session))
+        advance_workflow(sample.run, body, actor, session)
     except StaleRunError as exc:
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:

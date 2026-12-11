@@ -1,3 +1,27 @@
+export type Role = 'lab_user' | 'admin'
+
+export const roleNames: Record<Role, string> = {
+  lab_user: 'Lab user',
+  admin: 'Admin',
+}
+
+export interface Account {
+  id: number
+  name: string
+  email: string
+  role: Role
+}
+
+interface Credentials {
+  email: string
+  password: string
+}
+
+interface AccountInput extends Credentials {
+  name: string
+  role: Role
+}
+
 export type Status = 'unassigned' | 'in-progress' | 'completed' | 'failed'
 export type SampleType = 'blood' | 'tissue' | 'plasma' | 'other'
 export type ContainerType = 'tube' | '96-well-plate' | 'other'
@@ -16,7 +40,12 @@ export interface Sample extends SampleInput {
   status: Status
 }
 
-interface Step {
+export interface StepRequirements {
+  reagent_type: string | null
+  instrument_type: string | null
+}
+
+interface Step extends StepRequirements {
   label: string
   status: Exclude<Status, 'unassigned'>
   next: string[]
@@ -24,11 +53,41 @@ interface Step {
 
 export interface Workflow {
   id: number
+  code: string
   name: string
   description: string
   version: number
   initial_step: string
   steps: Record<string, Step>
+}
+
+export interface ReagentInput {
+  name: string
+  reagent_type: string
+  lot_number: string
+  expires_on: string
+}
+
+export interface ReagentLot extends ReagentInput {
+  id: number
+  active: boolean
+}
+
+export interface CalibrationDates {
+  calibrated_on: string
+  calibration_expires_on: string
+}
+
+interface InstrumentIdentity {
+  instrument_id: string
+  instrument_type: string
+}
+
+interface InstrumentInput extends InstrumentIdentity, CalibrationDates {}
+
+export interface Instrument extends InstrumentInput {
+  id: number
+  active: boolean
 }
 
 interface WorkflowEvent {
@@ -40,6 +99,10 @@ interface WorkflowEvent {
   note: string | null
   volume_ul: number | null
   concentration_ng_ul: number | null
+  reagent_lot: ReagentInput | null
+  instrument: InstrumentIdentity | null
+  instrument_calibrated_on: string | null
+  instrument_calibration_expires_on: string | null
 }
 
 export interface Run {
@@ -60,6 +123,8 @@ interface TransitionInput {
   note: string | null
   volume_ul: number | null
   concentration_ng_ul: number | null
+  reagent_lot_id: number | null
+  instrument_id: number | null
 }
 
 export class ApiError extends Error {
@@ -70,7 +135,11 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, options)
+  if (response.status === 204) return undefined as T
   if (response.ok) return response.json()
+  if (response.status === 401 && path !== '/auth/login' && path !== '/auth/me') {
+    window.dispatchEvent(new Event('openlims-session-ended'))
+  }
 
   const body = await response.json().catch(() => null)
   const detail = body?.detail
@@ -82,25 +151,56 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   throw new ApiError(response.status, message)
 }
 
-function post<T>(path: string, body: unknown): Promise<T> {
+function write<T>(path: string, body: unknown, method: 'POST' | 'PATCH' = 'POST'): Promise<T> {
   return request(path, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
 }
 
 export const api = {
+  me: (signal?: AbortSignal) => request<Account>('/auth/me', { signal }),
+  login: (credentials: Credentials) => write<Account>('/auth/login', credentials),
+  logout: () => write<void>('/auth/logout', {}),
+  accounts: (signal?: AbortSignal) => request<Account[]>('/admin/users', { signal }),
+  createAccount: (account: AccountInput) => write<Account>('/admin/users', account),
+  updateRole: (id: number, role: Role) => write<Account>('/admin/users/' + id, { role }, 'PATCH'),
   samples: (signal?: AbortSignal) => request<Sample[]>('/samples', { signal }),
   workflows: (signal?: AbortSignal) => request<Workflow[]>('/workflows', { signal }),
+  draftWorkflow: (description: string) => write<{ source: string }>('/admin/workflows/draft', { description }),
+  publishWorkflow: (source: string) => write<Workflow>('/admin/workflows', { source }),
+  publishRequirements: (id: number, steps: Record<string, StepRequirements>) => write<Workflow>(
+    '/workflows/' + id + '/versions', { steps },
+  ),
+  reagents: (signal?: AbortSignal, type?: string) => request<ReagentLot[]>(
+    '/reagents' + (type ? '?' + new URLSearchParams({ reagent_type: type, active_only: 'true' }) : ''), { signal },
+  ),
+  instruments: (signal?: AbortSignal, type?: string) => request<Instrument[]>(
+    '/instruments' + (type ? '?' + new URLSearchParams({ instrument_type: type, active_only: 'true' }) : ''), { signal },
+  ),
+  registerReagent: (lot: ReagentInput) => write<ReagentLot>('/reagents', lot),
+  registerInstrument: (instrument: InstrumentInput) => write<Instrument>('/instruments', instrument),
+  updateCalibration: (id: number, calibration: CalibrationDates) => write<Instrument>(
+    '/instruments/' + id + '/calibration', calibration, 'PATCH',
+  ),
   sample: (id: number, signal?: AbortSignal) => request<SampleDetail>('/samples/' + id, { signal }),
-  register: (sample: SampleInput) => post<SampleDetail>('/samples', sample),
-  assign: (id: number, workflowId: number) => post<SampleDetail>(
+  register: (sample: SampleInput) => write<SampleDetail>('/samples', sample),
+  assign: (id: number, workflowId: number) => write<SampleDetail>(
     '/samples/' + id + '/workflow', { workflow_id: workflowId },
   ),
-  transition: (id: number, transition: TransitionInput) => post<SampleDetail>(
+  transition: (id: number, transition: TransitionInput) => write<SampleDetail>(
     '/samples/' + id + '/transitions', transition,
   ),
+}
+
+export function latestWorkflows(workflows: Workflow[]): Workflow[] {
+  const latest = new Map<string, Workflow>()
+  for (const workflow of workflows) {
+    const previous = latest.get(workflow.code)
+    if (!previous || previous.version < workflow.version) latest.set(workflow.code, workflow)
+  }
+  return [...latest.values()]
 }
 
 export function errorMessage(error: unknown): string {

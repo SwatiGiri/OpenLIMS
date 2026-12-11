@@ -8,6 +8,55 @@ ContainerType = Literal["tube", "96-well-plate", "other"]
 Status = Literal["unassigned", "in-progress", "completed", "failed"]
 Accession = Annotated[str, StringConstraints(pattern=r"^[A-Z0-9][A-Z0-9-]{0,39}$")]
 Measurement = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+InventoryType = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=100, pattern=r"^[^\x00]+$")
+]
+InventoryIdentifier = Annotated[
+    str, StringConstraints(max_length=80, pattern=r"^[^\x00]+$")
+]
+
+
+def normalize_identifier(value):
+    return value.strip().upper() if isinstance(value, str) else value
+
+
+class ReagentLotReference(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    name: InventoryType
+    reagent_type: InventoryType
+    lot_number: InventoryIdentifier
+    expires_on: date
+
+
+class ReagentLotCreate(ReagentLotReference):
+    _normalize = field_validator("lot_number", mode="before")(normalize_identifier)
+
+
+class ReagentLotView(ReagentLotReference):
+    id: int
+    active: bool
+
+
+class InstrumentReference(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    instrument_id: InventoryIdentifier
+    instrument_type: InventoryType
+
+
+class CalibrationDates(BaseModel):
+    calibrated_on: date
+    calibration_expires_on: date
+
+
+class InstrumentCreate(InstrumentReference, CalibrationDates):
+    _normalize = field_validator("instrument_id", mode="before")(normalize_identifier)
+
+
+class InstrumentView(InstrumentReference, CalibrationDates):
+    id: int
+    active: bool
 
 
 class SampleCreate(BaseModel):
@@ -19,7 +68,7 @@ class SampleCreate(BaseModel):
     @field_validator("accession", mode="before")
     @classmethod
     def normalize_accession(cls, value):
-        return value.strip().upper() if isinstance(value, str) else value
+        return normalize_identifier(value)
 
 
 class WorkflowAssignment(BaseModel):
@@ -34,6 +83,8 @@ class Transition(BaseModel):
     ) = None
     volume_ul: Measurement | None = None
     concentration_ng_ul: Measurement | None = None
+    reagent_lot_id: Annotated[int, Field(gt=0)] | None = None
+    instrument_id: Annotated[int, Field(gt=0)] | None = None
 
 
 class UserView(BaseModel):
@@ -42,7 +93,16 @@ class UserView(BaseModel):
     name: str
 
 
-class StepView(BaseModel):
+class StepRequirements(BaseModel):
+    reagent_type: InventoryType | None = None
+    instrument_type: InventoryType | None = None
+
+
+class WorkflowRequirements(BaseModel):
+    steps: Annotated[dict[str, StepRequirements], Field(min_length=1)]
+
+
+class StepView(StepRequirements):
     label: str
     status: Literal["in-progress", "completed", "failed"]
     next: list[str]
@@ -52,6 +112,7 @@ class WorkflowView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    code: str
     name: str
     description: str
     version: int
@@ -83,6 +144,10 @@ class EventView(BaseModel):
     note: str | None
     volume_ul: float | None
     concentration_ng_ul: float | None
+    reagent_lot: ReagentLotReference | None
+    instrument: InstrumentReference | None
+    instrument_calibrated_on: date | None
+    instrument_calibration_expires_on: date | None
 
 
 class RunView(BaseModel):

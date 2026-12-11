@@ -1,10 +1,15 @@
 import {
-  CheckCircle2, ChevronRight, CircleDashed, FlaskConical, GitBranch, Inbox, Layers3, Plus, XCircle,
+  CheckCircle2, ChevronRight, CircleDashed, FlaskConical, GitBranch, Inbox, Layers3, LogOut, Package, Plus, UsersRound, XCircle,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { ApiError, api, errorMessage } from './api'
-import type { Sample, SampleDetail, Status, Workflow } from './api'
-import { NewSampleDialog, SampleList, SampleRecord, StatusBadge, statuses } from './Samples'
+import { ApiError, api, errorMessage, latestWorkflows, roleNames } from './api'
+import type { Account, Sample, SampleDetail, Status, Workflow } from './api'
+import { NewSampleDialog, SampleList, SampleRecord, statuses } from './Samples'
+
+import { Inventory } from './Inventory'
+import { Brand, SignIn } from './SignIn'
+import { Users } from './Users'
+import { WorkflowCatalog } from './Workflows'
 
 const queues = [
   { id: 'all', label: 'All samples', icon: Layers3 },
@@ -14,10 +19,68 @@ const queues = [
   { id: 'failed', label: 'Failed', icon: XCircle },
 ] as const
 
-type View = 'all' | Status | 'workflows'
+type View = 'all' | Status | 'workflows' | 'inventory' | 'users'
 
 export function App() {
-  const [view, setView] = useState<View>('all')
+  const [user, setUser] = useState<Account | null>(null)
+  const [checking, setChecking] = useState(true)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  const [signingOut, setSigningOut] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const endSession = () => setUser(null)
+    window.addEventListener('openlims-session-ended', endSession)
+    api.me(controller.signal)
+      .then((account) => { if (!controller.signal.aborted) setUser(account) })
+      .catch((error) => {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && error.status === 401) setUser(null)
+        else setError(errorMessage(error))
+      })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false) })
+    return () => {
+      controller.abort()
+      window.removeEventListener('openlims-session-ended', endSession)
+    }
+  }, [retry])
+
+  async function logout() {
+    setSigningOut(true)
+    setError('')
+    try {
+      await api.logout()
+      setUser(null)
+    } catch (error) {
+      setError(errorMessage(error))
+    } finally {
+      setSigningOut(false)
+    }
+  }
+
+  if (checking) return <main className="sign-in" role="status">Checking your session…</main>
+  if (!user && error) return (
+    <main className="sign-in">
+      <div className="notice error" role="alert">{error}<button type="button" className="text-button" onClick={() => {
+        setError('')
+        setChecking(true)
+        setRetry((count) => count + 1)
+      }}>Retry</button></div>
+    </main>
+  )
+  if (!user) return <SignIn onSignedIn={setUser} />
+
+  return <Workspace key={user.id} user={user} logout={logout} signingOut={signingOut} sessionError={error} />
+}
+
+function Workspace({ user, logout, signingOut, sessionError }: {
+  user: Account
+  logout: () => void
+  signingOut: boolean
+  sessionError: string
+}) {
+  const [view, setView] = useState<View>(user.role === 'admin' ? 'users' : 'all')
   const [samples, setSamples] = useState<Sample[]>([])
   const [workflows, setWorkflows] = useState<Workflow[]>([])
   const [selected, setSelected] = useState<number | null>(null)
@@ -66,7 +129,7 @@ export function App() {
     setView(next)
     setSearch('')
     setActionError('')
-    if (next !== 'workflows') {
+    if (next === 'all' || next in statuses) {
       const first = samples.find((sample) => next === 'all' || sample.status === next)
       setSelected(first?.id ?? null)
     }
@@ -108,15 +171,24 @@ export function App() {
   }
 
   const isWorkflows = view === 'workflows'
+  const isUsers = view === 'users'
+  const isInventory = view === 'inventory'
+  const isSamples = !isWorkflows && !isUsers && !isInventory
+  const pageTitle = isUsers ? 'Users' : isInventory ? 'Inventory' : isWorkflows ? 'Workflows' : 'Samples'
+  const pageDescription = isUsers ? 'Create accounts and assign roles.'
+    : isInventory ? 'Track reagent lots and instrument calibration.'
+      : isWorkflows ? 'Review workflow definitions and step requirements.'
+        : 'Track samples and their progress through the lab.'
   const visible = view === 'all' ? samples : samples.filter((sample) => sample.status === view)
-  const queueTitle = view === 'all' || isWorkflows ? 'All samples' : statuses[view]
+  const queueTitle = isSamples && view !== 'all' ? statuses[view] : 'All samples'
+  const assignableWorkflows = latestWorkflows(workflows)
+  const canProcess = user.role === 'lab_user'
+  const initials = user.name.split(/\s+/).slice(0, 2).map((name) => name[0]).join('').toUpperCase()
 
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-symbol"><FlaskConical size={23} strokeWidth={1.8} /></span>
-          <span>Open<span className="brand-lims">LIMS</span></span>
-        </div>
+        <Brand />
         <nav aria-label="Lab workspace">
           <div className="nav-label">Sample queues</div>
           {queues.map(({ id, label, icon: Icon }) => (
@@ -126,36 +198,52 @@ export function App() {
               <span className="nav-count">{id === 'all' ? samples.length : samples.filter((sample) => sample.status === id).length}</span>
             </button>
           ))}
-          <div className="nav-label nav-separator">Configuration</div>
+          <div className="nav-label nav-separator">Laboratory</div>
+          <button type="button" className="nav-item" aria-current={isInventory ? 'page' : undefined}
+            disabled={busy} onClick={() => selectView('inventory')}><Package size={17} aria-hidden="true" />Inventory</button>
           <button type="button" className="nav-item" aria-current={isWorkflows ? 'page' : undefined}
             disabled={busy} onClick={() => selectView('workflows')}><GitBranch size={17} aria-hidden="true" />Workflows</button>
+          {user.role === 'admin' && <button type="button" className="nav-item" aria-current={isUsers ? 'page' : undefined}
+            disabled={busy} onClick={() => selectView('users')}><UsersRound size={17} aria-hidden="true" />Users</button>}
         </nav>
-        <div className="sidebar-user"><span className="avatar" aria-hidden="true">DL</span>
-          <div><strong>Demo Lab User</strong><small>Local workspace</small></div>
+        <div className="sidebar-user"><span className="avatar" aria-hidden="true">{initials}</span>
+          <div><strong>{user.name}</strong><small>{roleNames[user.role]}</small></div>
         </div>
       </aside>
 
       <main className="main">
         <header className="topbar">
-          <span>Workspace <ChevronRight size={13} aria-hidden="true" /> <strong>{isWorkflows ? 'Workflows' : 'Samples'}</strong></span>
-          <span className="demo"><i /> Demo mode</span>
+          <span>Workspace <ChevronRight size={13} aria-hidden="true" /> <strong>{pageTitle}</strong></span>
+          <div className="session-controls">
+            <span className="role-badge">{roleNames[user.role]}</span>
+            <button className="button secondary" type="button" onClick={logout} disabled={signingOut || busy}>
+              <LogOut size={15} aria-hidden="true" /> Sign out
+            </button>
+          </div>
         </header>
         <div className="content">
           <div className="page-heading">
-            <div><h1>{isWorkflows ? 'Workflows' : 'Samples'}</h1>
-              <p>{isWorkflows ? 'Review the available workflow definitions and their steps.' : 'Register samples and track their progress through the lab.'}</p>
+            <div><h1>{pageTitle}</h1>
+              <p>{pageDescription}</p>
             </div>
-            {!isWorkflows && <button className="button primary" type="button" disabled={loading || busy || !!loadError} onClick={() => {
+            {isSamples && canProcess && <button className="button primary" type="button" disabled={loading || busy || !!loadError} onClick={() => {
               setActionError('')
               setRegistering(true)
             }}><Plus size={18} aria-hidden="true" /> New sample</button>}
           </div>
 
-          {loadError && <div className="notice error" role="alert">{loadError} <button className="text-button" onClick={() => setRefresh((count) => count + 1)}>Retry</button></div>}
-          {!registering && actionError && <div className="notice error" role="alert">{actionError}</div>}
-          {loading && <div className="panel empty" role="status">Loading workspace…</div>}
+          {sessionError && <div className="notice error" role="alert">{sessionError}</div>}
+          {(isSamples || isWorkflows) && loadError && <div className="notice error" role="alert">{loadError} <button className="text-button" onClick={() => setRefresh((count) => count + 1)}>Retry</button></div>}
+          {isSamples && !registering && actionError && <div className="notice error" role="alert">{actionError}</div>}
+          {(isSamples || isWorkflows) && loading && <div className="panel empty" role="status">Loading workspace…</div>}
+          {isUsers && <Users currentUser={user} />}
+          {isInventory && <Inventory canRegister={canProcess} />}
+          {isWorkflows && !loading && !loadError && <WorkflowCatalog workflows={workflows} canEdit={user.role === 'admin'}
+            onPublished={(workflow) => setWorkflows((items) => [...items, workflow]
+              .sort((a, b) => a.name.localeCompare(b.name) || b.version - a.version))}
+            onRefresh={() => setRefresh((count) => count + 1)} />}
 
-          {!loading && !loadError && (isWorkflows ? <WorkflowCatalog workflows={workflows} /> : (
+          {isSamples && !loading && !loadError && (
             <div className="workspace">
               <SampleList title={queueTitle} samples={visible} selected={selected} search={search} onSearch={setSearch}
                 onSelect={(sample) => {
@@ -168,7 +256,7 @@ export function App() {
                 }} />
               <div id="sample-record" tabIndex={-1}>
                 {detail && detail.id === selected ? (
-                  <SampleRecord key={detail.id + ':' + (detail.run?.revision ?? 0)} sample={detail} workflows={workflows} busy={busy} mutate={mutate} />
+                  <SampleRecord key={detail.id + ':' + (detail.run?.revision ?? 0)} sample={detail} workflows={assignableWorkflows} busy={busy} canProcess={canProcess} mutate={mutate} />
                 ) : (
                   <section className="panel empty record-empty" aria-label="Sample record">
                     <FlaskConical size={26} aria-hidden="true" />
@@ -177,48 +265,10 @@ export function App() {
                 )}
               </div>
             </div>
-          ))}
+          )}
         </div>
       </main>
       {registering && <NewSampleDialog busy={busy} error={actionError} onClose={closeRegistration} mutate={mutate} />}
-    </div>
-  )
-}
-
-function WorkflowCatalog({ workflows }: { workflows: Workflow[] }) {
-  return (
-    <div className="catalog">
-      {workflows.length === 0 && <div className="panel empty">No workflow definitions available.</div>}
-      {workflows.map((workflow) => {
-        const stepIds = Object.keys(workflow.steps).sort((left, right) => {
-          const a = workflow.steps[left]
-          const b = workflow.steps[right]
-          if (left === workflow.initial_step) return -1
-          if (right === workflow.initial_step) return 1
-          return ['in-progress', 'completed', 'failed'].indexOf(a.status)
-            - ['in-progress', 'completed', 'failed'].indexOf(b.status)
-        })
-        return (
-          <section className="panel workflow-card" key={workflow.id}>
-            <div className="record-heading"><div className="record-identity">
-              <span className="record-icon"><GitBranch size={22} aria-hidden="true" /></span>
-              <div><div className="record-label">Version {workflow.version}</div><h2>{workflow.name}</h2></div>
-            </div></div>
-            <p className="workflow-description">{workflow.description}</p>
-            <ul className="definition-steps">
-              {stepIds.map((id) => {
-                const step = workflow.steps[id]
-                return <li key={id}>
-                  <div><strong>{step.label}</strong>
-                    <small>{step.next.length ? 'Next → ' + step.next.map((next) => workflow.steps[next].label).join(' or ') : 'End of workflow'}</small>
-                  </div>
-                  <StatusBadge status={step.status} />
-                </li>
-              })}
-            </ul>
-          </section>
-        )
-      })}
     </div>
   )
 }

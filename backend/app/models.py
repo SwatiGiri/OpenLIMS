@@ -1,6 +1,15 @@
 from datetime import date, datetime
+from enum import StrEnum
 
-from sqlalchemy import Date, DateTime, ForeignKey, String, UniqueConstraint, func
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -9,12 +18,59 @@ class Base(DeclarativeBase):
     pass
 
 
+class UserRole(StrEnum):
+    LAB_USER = "lab_user"
+    ADMIN = "admin"
+
+
 class LabUser(Base):
     __tablename__ = "lab_users"
+    __table_args__ = (
+        CheckConstraint("role IN ('lab_user', 'admin')", name="valid_user_role"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
     email: Mapped[str] = mapped_column(String(254), unique=True)
+    role: Mapped[str] = mapped_column(
+        String(16), server_default=UserRole.LAB_USER.value
+    )
+    password_hash: Mapped[str | None] = mapped_column(String(255), deferred=True)
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+
+    token_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("lab_users.id", ondelete="CASCADE"), index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class ReagentLot(Base):
+    __tablename__ = "reagent_lots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    reagent_type: Mapped[str] = mapped_column(String(100))
+    lot_number: Mapped[str] = mapped_column(String(80), unique=True)
+    expires_on: Mapped[date] = mapped_column(Date)
+
+
+class Instrument(Base):
+    __tablename__ = "instruments"
+    __table_args__ = (
+        CheckConstraint(
+            "calibration_expires_on >= calibrated_on", name="valid_calibration_dates"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instrument_id: Mapped[str] = mapped_column(String(80), unique=True)
+    instrument_type: Mapped[str] = mapped_column(String(100))
+    calibrated_on: Mapped[date] = mapped_column(Date)
+    calibration_expires_on: Mapped[date] = mapped_column(Date)
 
 
 class Workflow(Base):
@@ -79,5 +135,11 @@ class WorkflowEvent(Base):
     note: Mapped[str | None] = mapped_column(String(500))
     volume_ul: Mapped[float | None]
     concentration_ng_ul: Mapped[float | None]
+    reagent_lot_id: Mapped[int | None] = mapped_column(ForeignKey("reagent_lots.id"))
+    instrument_id: Mapped[int | None] = mapped_column(ForeignKey("instruments.id"))
+    instrument_calibrated_on: Mapped[date | None] = mapped_column(Date)
+    instrument_calibration_expires_on: Mapped[date | None] = mapped_column(Date)
 
     actor: Mapped[LabUser] = relationship(lazy="joined")
+    reagent_lot: Mapped[ReagentLot | None] = relationship(lazy="joined")
+    instrument: Mapped[Instrument | None] = relationship(lazy="joined")

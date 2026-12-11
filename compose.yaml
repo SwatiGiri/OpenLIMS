@@ -2,9 +2,10 @@ name: openlims
 
 x-backend: &backend
   build: ./backend
-  environment:
+  environment: &backend-environment
     DATABASE_URL: postgresql+psycopg://openlims:openlims@db:5432/openlims
     OPENLIMS_DEMO_MODE: "1"
+    OPENLIMS_LAB_TIMEZONE: ${OPENLIMS_LAB_TIMEZONE:-UTC}
 
 services:
   db:
@@ -30,6 +31,10 @@ services:
 
   api:
     <<: *backend
+    environment:
+      <<: *backend-environment
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:

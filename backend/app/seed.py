@@ -5,10 +5,14 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from .auth import DEMO_ADMIN_EMAIL, DEMO_LAB_EMAIL, DEMO_MODE, password_hasher
 from .db import engine
-from .models import LabUser, Sample, Workflow
+from .models import LabUser, Sample, UserRole, Workflow
 from .schemas import Transition
-from .workflow import DEMO_EMAIL, advance_workflow, assign_workflow, demo_user
+from .workflow import advance_workflow, assign_workflow
+
+DEMO_PASSWORD = "openlims-demo-only"
+
 
 SAMPLE_INTAKE = {
     "code": "sample-intake",
@@ -33,8 +37,7 @@ SAMPLE_INTAKE = {
 }
 
 
-def seed_examples(session: Session) -> None:
-    actor = demo_user(session)
+def seed_examples(session: Session, actor: LabUser) -> None:
     workflow = session.scalar(
         select(Workflow).where(
             Workflow.code == SAMPLE_INTAKE["code"],
@@ -83,31 +86,58 @@ def seed_examples(session: Session) -> None:
         session.add(run)
         for step, note in transitions:
             advance_workflow(
-                run, Transition(revision=run.revision, to_step=step, note=note), actor
+                run,
+                Transition(revision=run.revision, to_step=step, note=note),
+                actor,
+                session,
             )
         for index, event in enumerate(run.events, start=1):
             event.occurred_at = received_at + timedelta(minutes=index * 10)
 
 
-def seed(include_examples: bool) -> None:
-    with Session(engine) as session, session.begin():
+def seed_demo_accounts(session: Session) -> LabUser:
+    for name, email, role in (
+        ("Demo Lab User", DEMO_LAB_EMAIL, UserRole.LAB_USER),
+        ("Demo Admin", DEMO_ADMIN_EMAIL, UserRole.ADMIN),
+    ):
+        account = session.scalar(
+            select(LabUser).where(LabUser.email == email).with_for_update()
+        )
+        if account is not None and account.password_hash is not None:
+            continue
+        password_hash = password_hasher.hash(DEMO_PASSWORD)
         session.execute(
             insert(LabUser)
-            .values(name="Demo Lab User", email=DEMO_EMAIL)
-            .on_conflict_do_nothing(index_elements=[LabUser.email])
+            .values(name=name, email=email, role=role, password_hash=password_hash)
+            .on_conflict_do_update(
+                index_elements=[LabUser.email],
+                set_={"password_hash": password_hash},
+                where=LabUser.password_hash.is_(None),
+            )
         )
+    return session.scalar(select(LabUser).where(LabUser.email == DEMO_LAB_EMAIL))
+
+
+def seed(include_examples: bool) -> None:
+    if include_examples and not DEMO_MODE:
+        raise RuntimeError(
+            "Set OPENLIMS_DEMO_MODE=1 to seed demo accounts and samples."
+        )
+    with Session(engine) as session, session.begin():
         session.execute(
             insert(Workflow)
             .values(**SAMPLE_INTAKE)
             .on_conflict_do_nothing(index_elements=[Workflow.code, Workflow.version])
         )
         if include_examples:
-            seed_examples(session)
+            seed_examples(session, seed_demo_accounts(session))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Seed OpenLIMS for local development.")
     parser.add_argument(
-        "--examples", action="store_true", help="Add synthetic sample records."
+        "--examples",
+        action="store_true",
+        help="Add local demo accounts and synthetic sample records.",
     )
     seed(parser.parse_args().examples)

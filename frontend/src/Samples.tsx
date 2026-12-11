@@ -1,8 +1,9 @@
 import { ArrowRight, ChevronRight, FlaskConical, GitBranch, Inbox, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { api } from './api'
-import type { ContainerType, Sample, SampleDetail, SampleType, Status, Workflow } from './api'
+import { api, errorMessage } from './api'
+import type { ContainerType, Instrument, ReagentLot, Sample, SampleDetail, SampleType, Status, StepRequirements, Workflow } from './api'
+import { formatInventoryDate } from './Inventory'
 
 export const statuses: Record<Status, string> = {
   unassigned: 'Unassigned',
@@ -87,14 +88,16 @@ export function SampleList({ title, samples, selected, search, onSearch, onSelec
 
 type Mutate = (action: () => Promise<SampleDetail>, targetId?: number) => Promise<boolean>
 
-export function SampleRecord({ sample, workflows, busy, mutate }: {
+export function SampleRecord({ sample, workflows, busy, canProcess, mutate }: {
   sample: SampleDetail
   workflows: Workflow[]
   busy: boolean
+  canProcess: boolean
   mutate: Mutate
 }) {
   const [target, setTarget] = useState('')
   const [workflowId, setWorkflowId] = useState('')
+  const [inventoryRefresh, setInventoryRefresh] = useState(0)
   const run = sample.run
   const current = run?.workflow.steps[run.current_step]
   const next = run && current ? current.next : []
@@ -110,14 +113,20 @@ export function SampleRecord({ sample, workflows, busy, mutate }: {
     event.preventDefault()
     if (!run || !target) return
     const data = new FormData(event.currentTarget)
-    const number = (key: string) => data.get(key) === '' ? null : Number(data.get(key))
-    await mutate(() => api.transition(sample.id, {
+    const number = (key: string) => {
+      const value = data.get(key)
+      return value ? Number(value) : null
+    }
+    const saved = await mutate(() => api.transition(sample.id, {
       revision: run.revision,
       to_step: target,
       note: String(data.get('note') ?? '').trim() || null,
       volume_ul: number('volume'),
       concentration_ng_ul: number('concentration'),
+      reagent_lot_id: number('reagent_lot_id'),
+      instrument_id: number('instrument_id'),
     }), sample.id)
+    if (!saved) setInventoryRefresh((count) => count + 1)
   }
 
   return (
@@ -145,7 +154,7 @@ export function SampleRecord({ sample, workflows, busy, mutate }: {
               <div><strong>{run.workflow.name}</strong><small>Version {run.workflow.version}</small></div>
               <span className="current-step">{current?.label}</span>
             </div>
-            {next.length > 0 && (
+            {canProcess && next.length > 0 && (
               <form className="transition-form" onSubmit={transition}>
                 <label>Next step
                   <select value={target} onChange={(event) => setTarget(event.target.value)} required>
@@ -155,6 +164,8 @@ export function SampleRecord({ sample, workflows, busy, mutate }: {
                 </label>
                 {selectedStep && (
                   <>
+                    {current && (current.reagent_type || current.instrument_type) && <StepInventory
+                      requirements={current} required={selectedStep.status !== 'failed'} refresh={inventoryRefresh} />}
                     <div className="form-grid">
                       <label>Volume (µL)<input name="volume" type="number" min="0" step="any" /></label>
                       <label>Concentration (ng/µL)<input name="concentration" type="number" min="0" step="any" /></label>
@@ -168,7 +179,7 @@ export function SampleRecord({ sample, workflows, busy, mutate }: {
               </form>
             )}
           </>
-        ) : (
+        ) : canProcess ? (
           <form className="assign-form" onSubmit={assign}>
             <label className="sr-only" htmlFor="workflow-choice">Workflow to assign</label>
             <select id="workflow-choice" value={selectedWorkflowId} onChange={(event) => setWorkflowId(event.target.value)}
@@ -181,7 +192,7 @@ export function SampleRecord({ sample, workflows, busy, mutate }: {
               Assign workflow <ArrowRight size={15} />
             </button>
           </form>
-        )}
+        ) : <p className="sample-help">No workflow assigned.</p>}
       </div>
 
       <div className="record-section">
@@ -197,6 +208,10 @@ export function SampleRecord({ sample, workflows, busy, mutate }: {
                 <div className="measurements">
                   {event.volume_ul !== null && <span>{event.volume_ul} µL</span>}
                   {event.concentration_ng_ul !== null && <span>{event.concentration_ng_ul} ng/µL</span>}
+                  {event.reagent_lot && <span>{event.reagent_lot.name} · Lot {event.reagent_lot.lot_number}</span>}
+                  {event.instrument && <span>Instrument {event.instrument.instrument_id}
+                    {event.instrument_calibration_expires_on && ' · Calibration valid through ' + formatInventoryDate(event.instrument_calibration_expires_on)}
+                  </span>}
                 </div>
               </div>
             </li>
@@ -207,6 +222,64 @@ export function SampleRecord({ sample, workflows, busy, mutate }: {
         </ol>
       </div>
     </section>
+  )
+}
+
+function StepInventory({ requirements, required, refresh }: {
+  requirements: StepRequirements
+  required: boolean
+  refresh: number
+}) {
+  const { reagent_type: reagentType, instrument_type: instrumentType } = requirements
+  const [lots, setLots] = useState<ReagentLot[]>([])
+  const [instruments, setInstruments] = useState<Instrument[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    setError('')
+    setLots([])
+    setInstruments([])
+    Promise.all([
+      reagentType ? api.reagents(controller.signal, reagentType) : [],
+      instrumentType ? api.instruments(controller.signal, instrumentType) : [],
+    ])
+      .then(([matches, equipment]) => {
+        if (controller.signal.aborted) return
+        setLots(matches)
+        setInstruments(equipment)
+      })
+      .catch((error) => { if (!controller.signal.aborted) setError(errorMessage(error)) })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [reagentType, instrumentType, refresh, retry])
+
+  return (
+    <>
+      {error && <p className="notice error" role="alert">{error}
+        <button className="text-button" type="button" onClick={() => setRetry((count) => count + 1)}>Retry</button>
+      </p>}
+      <div className="step-inventory" aria-busy={loading}>
+        {reagentType && <label>Reagent lot · {reagentType}
+          <select name="reagent_lot_id" defaultValue="" required={required}>
+            <option value="">{!required ? 'None (optional)' : 'Choose a reagent lot'}</option>
+            {lots.map((lot) => <option key={lot.id} value={lot.id}>{lot.name} · {lot.lot_number} · Expires {formatInventoryDate(lot.expires_on)}</option>)}
+          </select>
+          {!loading && !error && !lots.length && <small>No matching active reagent lots.</small>}
+        </label>}
+        {instrumentType && <label>Instrument · {instrumentType}
+          <select name="instrument_id" defaultValue="" required={required}>
+            <option value="">{!required ? 'None (optional)' : 'Choose an instrument'}</option>
+            {instruments.map((instrument) => <option key={instrument.id} value={instrument.id}>{instrument.instrument_id} · Valid through {formatInventoryDate(instrument.calibration_expires_on)}</option>)}
+          </select>
+          {!loading && !error && !instruments.length && <small>No matching active instruments.</small>}
+        </label>}
+        {loading && <p className="sample-help" role="status">Loading available inventory…</p>}
+      </div>
+    </>
   )
 }
 

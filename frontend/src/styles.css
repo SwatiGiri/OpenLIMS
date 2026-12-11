@@ -33,7 +33,7 @@ small { font-size: 12px; }
   display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px;
   background: #a585ee; color: #251944; box-shadow: inset 0 1px 0 #d3bfff;
 }
-.sidebar nav { display: grid; gap: 5px; }
+.sidebar nav { display: grid; gap: 5px; overflow-y: auto; }
 .nav-label { color: #b8aecb; font-size: 11px; font-weight: 700; margin: 0 10px 7px; text-transform: uppercase; letter-spacing: .115em; }
 .nav-item {
   display: flex; align-items: center; text-align: left; gap: 10px; min-height: 41px; padding: 8px 10px;
@@ -54,8 +54,6 @@ small { font-size: 12px; }
 .topbar { min-height: 61px; padding: 12px 32px; background: #fff; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .topbar > span:first-child { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .topbar strong { color: #252036; }
-.demo { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; font-size: 11px; font-weight: 650; white-space: nowrap; }
-.demo i { display: inline-block; width: 6px; height: 6px; background: #866bc3; border-radius: 50%; }
 
 .content { max-width: 1460px; margin: 0 auto; padding: 35px 32px 44px; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 25px; }
@@ -131,6 +129,7 @@ h1 { font-size: clamp(29px, 3vw, 42px); font-weight: 730; line-height: 1.06; let
 .current-step { margin-left: auto; font-size: 12px; }
 .transition-form { display: grid; gap: 11px; margin-top: 13px; }
 .transition-form .button { justify-self: start; }
+.step-inventory { display: grid; gap: 11px; }
 
 .timeline { list-style: none; margin: 1px 0 0; padding: 2px 0 0 2px; }
 .timeline li { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 10px; position: relative; font-size: 12px; }
@@ -141,7 +140,7 @@ h1 { font-size: clamp(29px, 3vw, 42px); font-weight: 730; line-height: 1.06; let
 .event-meta span { padding: 0 3px; }
 .timeline p { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .measurements { display: flex; flex-wrap: wrap; gap: 5px; }
-.measurements span { margin-top: 5px; padding: 2px 6px; border-radius: 4px; background: #f2eef9; color: #544674; }
+.measurements span { margin-top: 5px; padding: 2px 6px; border-radius: 4px; background: #f2eef9; color: #544674; overflow-wrap: anywhere; }
 
 .empty { display: grid; place-content: center; justify-items: center; text-align: center; gap: 9px; min-height: 145px; padding: 20px; color: var(--muted); font-size: 13px; }
 .record-empty { min-height: 220px; }
@@ -151,10 +150,29 @@ h1 { font-size: clamp(29px, 3vw, 42px); font-weight: 730; line-height: 1.06; let
 .text-button { margin-left: 5px; border: 0; background: none; color: inherit; text-decoration: underline; }
 .workflow-card { max-width: 680px; }
 .workflow-card + .workflow-card { margin-top: 14px; }
+.workflow-heading { flex-wrap: wrap; }
 .workflow-description { padding: 0 19px 16px; color: var(--muted); font-size: 13px; }
 .definition-steps { display: grid; padding: 0; margin: 0; list-style: none; }
 .definition-steps li { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 13px 19px; font-size: 13px; }
 .definition-steps small { display: block; color: var(--muted); margin-top: 4px; }
+.definition-steps li > div { min-width: 0; overflow-wrap: anywhere; }
+.requirements-fields { min-width: 0; margin: 0; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.requirements-fields legend { padding-inline: 4px; font-size: 13px; font-weight: 650; }
+
+.inventory-search { max-width: 370px; margin-bottom: 16px; }
+.inventory-workspace { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.inventory-heading { flex-wrap: wrap; }
+.inventory-heading > svg { color: var(--accent); }
+.inventory-heading .button { margin-left: auto; }
+.inventory-list { margin: 0; padding: 0; list-style: none; }
+.inventory-list li {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 8px 14px; padding: 13px 19px; border-top: 1px solid var(--line);
+}
+.inventory-identity { flex: 1 1 140px; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.inventory-identity small { display: block; margin-top: 4px; color: var(--muted); line-height: 1.35; }
+.inventory-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.inventory-actions .button { min-height: 32px; }
 
 dialog { width: min(490px, calc(100vw - 26px)); border: 1px solid var(--line); border-radius: 16px; padding: 0; color: #262138; box-shadow: 0 15px 60px #1c102d33; }
 dialog::backdrop { background: #21183480; }
@@ -172,6 +190,15 @@ select, textarea, .new-sample-form input, .transition-form input {
   background: white; color: #262138; font-size: 13px; font-weight: 400;
 }
 textarea { resize: vertical; }
+.catalog-actions, .authoring-actions { display: flex; }
+.catalog-actions { justify-content: flex-end; }
+.workflow-authoring { width: min(740px, calc(100vw - 26px)); }
+.workflow-authoring-body { display: grid; gap: 18px; padding: 21px; }
+.authoring-form, .authoring-form label { display: grid; gap: 8px; min-width: 0; }
+.authoring-form + .authoring-form { border-top: 1px solid var(--line); padding-top: 16px; }
+.authoring-form label { font-size: 12px; font-weight: 650; }
+.authoring-form .notice { margin: 0; overflow-wrap: anywhere; }
+.workflow-source { font-family: ui-monospace, monospace; line-height: 1.5; tab-size: 2; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -206,4 +233,43 @@ textarea { resize: vertical; }
   .queue-labels { padding-inline: 10px 32px; }
   .sample-icon { display: none; }
   .sample-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+}
+
+.session-controls { display: flex; align-items: center; gap: 8px; }
+.session-controls .button { min-height: 33px; }
+.role-badge { padding: 4px 8px; border-radius: 7px; background: var(--tint); color: var(--accent-dark); font-size: 11px; font-weight: 650; white-space: nowrap; }
+.avatar { flex-shrink: 0; }
+.sidebar-user > div { min-width: 0; overflow-wrap: anywhere; }
+.sample-help { color: var(--muted); font-size: 13px; }
+
+.sign-in { min-height: 100svh; display: grid; place-items: center; padding: 18px; }
+.sign-in-card { width: min(100%, 398px); overflow: hidden; }
+.sign-in-card > .brand { background: var(--sidebar); padding: 18px 22px; }
+.sign-in-card > .account-form { padding: 22px; }
+.sign-in-card h1 { font-size: 29px; }
+
+.account-form { display: grid; gap: 13px; }
+.account-form label { display: grid; gap: 5px; font-size: 12px; font-weight: 650; min-width: 0; }
+.account-form input {
+  width: 100%; min-width: 0; min-height: 38px; border: 1px solid #dcd7e5; border-radius: 7px;
+  padding: 6px 8px; background: white; color: #262138; font-size: 13px; font-weight: 400;
+}
+.account-form .button { justify-self: start; }
+.account-form .notice { margin-bottom: 0; }
+.sign-in-card .account-form .button { justify-self: stretch; }
+.account-create .account-form { padding: 0 19px 19px; }
+.account-list ul { list-style: none; margin: 0; padding: 0; }
+.account-list li {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  gap: 10px; padding: 12px 19px; border-top: 1px solid var(--line);
+}
+.account-identity { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.account-identity small { display: block; margin-top: 3px; color: var(--muted); }
+.account-role-form { display: flex; align-items: center; gap: 6px; }
+.account-role-form select { width: auto; }
+.notice.success { color: #17573e; border: 1px solid #bbdec9; background: #e4f4eb; }
+
+@media (max-width: 390px) {
+  .session-controls .button { min-height: 30px; padding: 5px 8px; }
+  .session-controls .button svg { display: none; }
 }
