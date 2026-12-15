@@ -36,8 +36,23 @@ export interface SampleInput {
 export interface Sample extends SampleInput {
   id: number
   received_at: string
+  workflow_id: number | null
+  current_step: string | null
   current_step_label: string | null
   status: Status
+}
+
+interface BatchInput {
+  name: string
+  sample_ids: number[]
+  workflow_id: number
+  step: string
+}
+
+export interface Batch extends BatchInput {
+  id: number
+  created_by: string
+  created_at: string
 }
 
 export interface StepRequirements {
@@ -183,6 +198,8 @@ export const api = {
   accounts: (signal?: AbortSignal) => request<Account[]>('/admin/users', { signal }),
   createAccount: (account: AccountInput) => write<Account>('/admin/users', account),
   updateRole: (id: number, role: Role) => write<Account>('/admin/users/' + id, { role }, 'PATCH'),
+  batches: (signal?: AbortSignal) => request<Batch[]>('/batches', { signal }),
+  createBatch: (batch: BatchInput) => write<Batch>('/batches', batch),
   samples: (signal?: AbortSignal) => request<Sample[]>('/samples', { signal }),
   workflows: (signal?: AbortSignal) => request<Workflow[]>('/workflows', { signal }),
   chatAboutWorkflow: (messages: WorkflowChatMessage[], source: string | null) =>

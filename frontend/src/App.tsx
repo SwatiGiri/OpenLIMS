@@ -3,9 +3,10 @@ import {
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { ApiError, api, errorMessage, latestWorkflows, roleNames } from './api'
-import type { Account, Sample, SampleDetail, Status, Workflow } from './api'
+import type { Account, Batch, Sample, SampleDetail, Status, Workflow } from './api'
 import { NewSampleDialog, SampleList, SampleRecord, statuses } from './Samples'
 
+import { BatchFilters, CreateBatchDialog, stepKey } from './Batches'
 import { BulkDialog } from './BulkDialog'
 import { Inventory } from './Inventory'
 import { Brand, SignIn } from './SignIn'
@@ -88,10 +89,15 @@ function Workspace({ user, logout, signingOut, sessionError }: {
   const [selected, setSelected] = useState<number | null>(null)
   const [detail, setDetail] = useState<SampleDetail | null>(null)
   const [search, setSearch] = useState('')
+  const [batches, setBatches] = useState<Batch[]>([])
+  const [batchId, setBatchId] = useState<number>()
+  const [step, setStep] = useState('')
+  const [creatingBatch, setCreatingBatch] = useState<Sample[]>()
   const [bulk, setBulk] = useState<Sample[]>()
   const [registering, setRegistering] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [batchError, setBatchError] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -116,6 +122,10 @@ function Workspace({ user, logout, signingOut, sessionError }: {
       }
     }
     void load()
+    setBatchError(false)
+    api.batches(controller.signal)
+      .then(items => { if (!controller.signal.aborted) setBatches(items) })
+      .catch(() => { if (!controller.signal.aborted) setBatchError(true) })
     return () => controller.abort()
   }, [refresh])
 
@@ -129,6 +139,8 @@ function Workspace({ user, logout, signingOut, sessionError }: {
   }, [selected, refresh])
 
   function selectView(next: View) {
+    setBatchId(undefined)
+    setStep('')
     setView(next)
     setSearch('')
     setActionError('')
@@ -185,8 +197,29 @@ function Workspace({ user, logout, signingOut, sessionError }: {
   const pageDescription = isUsers ? 'Create accounts and assign roles.'
     : isInventory ? 'Track reagent lots and instrument calibration.'
       : isWorkflows ? 'Review workflow definitions and step requirements.'
-        : 'Track samples and their progress through the lab.'
-  const visible = view === 'all' ? samples : samples.filter((sample) => sample.status === view)
+        : user.role === 'lab_user' ? 'Select samples at the same workflow step to create a batch.'
+          : 'Track samples and their progress through the lab.'
+  const batch = batches.find(item => item.id === batchId)
+  const memberIds = batch && new Set(batch.sample_ids)
+  const members = memberIds ? samples.filter(sample => memberIds.has(sample.id)) : samples
+  const visible = view !== 'all' ? samples.filter(sample => sample.status === view)
+    : step ? members.filter(sample => stepKey(sample) === step) : members
+  const memberships = batches.filter(item => selected !== null && item.sample_ids.includes(selected))
+
+  function openBatch(next?: Batch, nextStep = '') {
+    selectView('all')
+    setBatchId(next?.id)
+    setStep(nextStep)
+    const matches = samples.filter(sample => (!next || next.sample_ids.includes(sample.id)) && (!nextStep || stepKey(sample) === nextStep))
+    setSelected(matches.find(sample => sample.id === selected)?.id ?? matches[0]?.id ?? null)
+  }
+
+  useEffect(() => {
+    if (!loading && (batch || step) && !visible.some(sample => sample.id === selected)) {
+      setSelected(visible[0]?.id ?? null)
+    }
+  }, [loading, batch, step, visible, selected])
+
   const queueTitle = isSamples && view !== 'all' ? statuses[view] : 'All samples'
   const assignableWorkflows = latestWorkflows(workflows).filter((workflow) => workflow.active)
   const canProcess = user.role === 'lab_user'
@@ -256,9 +289,17 @@ function Workspace({ user, logout, signingOut, sessionError }: {
             </Suspense>
           )}
 
+          {isSamples && batchError && <div className="notice error" role="alert">
+            Could not refresh batches. <button className="text-button" disabled={busy} onClick={() => setRefresh(count => count + 1)}>Retry</button>
+          </div>}
+          {view === 'all' && !loading && !loadError && <BatchFilters batches={batches} batch={batch}
+            workflows={workflows} members={members} step={step} disabled={busy}
+            onBatch={openBatch} onStep={value => openBatch(batch, value)}
+            onRefresh={() => setRefresh(count => count + 1)} />}
           {isSamples && !loading && !loadError && (
             <div className="workspace">
-              <SampleList key={view} onBulk={canProcess ? setBulk : undefined} busy={busy} title={queueTitle} samples={visible} selected={selected} search={search} onSearch={setSearch}
+              <SampleList key={[view, batchId, step].join('/')} onBatch={setCreatingBatch}
+                onBulk={canProcess ? setBulk : undefined} busy={busy} title={batch?.name ?? queueTitle} samples={visible} selected={selected} search={search} onSearch={setSearch}
                 onSelect={(sample) => {
                   if (busy) return
                   setActionError('')
@@ -268,6 +309,10 @@ function Workspace({ user, logout, signingOut, sessionError }: {
                   }
                 }} />
               <div id="sample-record" tabIndex={-1}>
+                {memberships.length > 0 && <div className="panel batch-links">Batches
+                  {memberships.map(item => <button type="button" className="text-button" disabled={busy}
+                    key={item.id} onClick={() => openBatch(item)}>{item.name}</button>)}
+                </div>}
                 {detail && detail.id === selected ? (
                   <SampleRecord key={detail.id + ':' + (detail.run?.revision ?? 0)} sample={detail} workflows={assignableWorkflows} busy={busy} canProcess={canProcess} mutate={mutate} />
                 ) : (
@@ -281,6 +326,15 @@ function Workspace({ user, logout, signingOut, sessionError }: {
           )}
         </div>
       </main>
+      {creatingBatch && <CreateBatchDialog samples={creatingBatch}
+        workflow={workflows.find(item => item.id === creatingBatch[0].workflow_id)!}
+        onClose={created => {
+          setCreatingBatch(undefined)
+          if (created) {
+            setBatches(items => [created, ...items])
+            openBatch(created)
+          }
+        }} />}
       {bulk && <BulkDialog samples={bulk} workflows={assignableWorkflows} onClose={completed => {
         setBulk(undefined)
         if (completed) {

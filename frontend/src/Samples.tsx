@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { api, errorMessage } from './api'
 import type { ContainerType, Instrument, ReagentLot, Sample, SampleDetail, SampleType, Status, StepRequirements, Workflow } from './api'
+import { stepKey } from './Batches'
 import { formatInventoryDate } from './Inventory'
 
 export const statuses: Record<Status, string> = {
@@ -33,6 +34,7 @@ export function StatusBadge({ status }: { status: Status }) {
 }
 
 interface SampleListProps {
+  onBatch: (samples: Sample[]) => void
   onBulk?: (samples: Sample[]) => void
   busy: boolean
   title: string
@@ -43,7 +45,8 @@ interface SampleListProps {
   onSelect: (sample: Sample) => void
 }
 
-export function SampleList({ onBulk, busy, title, samples, selected, search, onSearch, onSelect }: SampleListProps) {
+export function SampleList({ onBatch, onBulk, busy, title, samples, selected, search, onSearch, onSelect }: SampleListProps) {
+  const [selectMode, setSelectMode] = useState(false)
   const [checked, setChecked] = useState<Set<number>>(new Set())
   const query = search.trim().toLowerCase()
   const matches = samples.filter((sample) =>
@@ -51,31 +54,66 @@ export function SampleList({ onBulk, busy, title, samples, selected, search, onS
       .some((value) => value.toLowerCase().includes(query)),
   )
 
-  const chosen = matches.filter(sample => checked.has(sample.id))
+  const chosen = samples.filter(sample => checked.has(sample.id))
+  const visibleCount = matches.filter(sample => checked.has(sample.id)).length
+  const selecting = selectMode || chosen.length > 0
+  const batchHint = chosen.some(sample => !sample.workflow_id)
+    ? 'Use Bulk actions to assign a workflow to unassigned samples before creating a batch.'
+    : chosen.length < 2 ? 'Select at least two samples to create a batch.'
+    : chosen.some(sample => stepKey(sample) !== stepKey(chosen[0]))
+      ? 'To create a batch, select samples at the same workflow version and step.' : ''
+
+  function setSelection(items: Sample[], include: boolean) {
+    setChecked(previous => {
+      const next = new Set(previous)
+      for (const item of items) {
+        if (include) next.add(item.id)
+        else next.delete(item.id)
+      }
+      return next
+    })
+  }
 
   return (
     <section className="panel queue" aria-labelledby="queue-title">
       <div className="panel-heading">
         <h2 id="queue-title">{title}</h2>
         <span className="count">{matches.length}</span>
+        <button type="button" className="button secondary select-mode" disabled={busy}
+          aria-pressed={selecting} onClick={() => {
+            setSelectMode(!selecting)
+            setChecked(new Set())
+          }}>{selecting ? 'Cancel selection' : 'Select samples'}</button>
       </div>
       <div className="search-wrap">
         <label className="search">
           <Search size={16} aria-hidden="true" />
           <input type="search" aria-label="Search samples" placeholder="Search by ID, type or container"
-            value={search} onChange={(event) => { setChecked(new Set()); onSearch(event.target.value) }} />
+            value={search} onChange={event => onSearch(event.target.value)} />
         </label>
       </div>
-      {onBulk && chosen.length > 0 && <div className="bulk-toolbar">
+      {selecting && <div className="bulk-toolbar">
         <strong aria-live="polite">{chosen.length} selected</strong>
+        {chosen.length > visibleCount && <button type="button" className="text-button" onClick={() => onSearch('')}>
+          Show all ({chosen.length - visibleCount} hidden by search)
+        </button>}
         <button className="text-button" type="button" onClick={() => setChecked(new Set())}>Clear</button>
-        <button className="button primary" type="button" disabled={busy} onClick={() => onBulk(chosen)}>Bulk actions</button>
+        {onBulk ? <>
+          <button className="button secondary" type="button" disabled={busy || !!batchHint} onClick={() => onBatch(chosen)}>Create batch</button>
+          <button className="button primary" type="button" disabled={busy || !chosen.length} onClick={() => onBulk(chosen)}>Bulk actions</button>
+          {batchHint && <small>{batchHint}</small>}
+        </> : <>
+          <small>Choose a selected ID to review its record. Only lab users can create batches or change workflows.</small>
+          {chosen.map(sample => <button type="button" className="button secondary" key={sample.id}
+            aria-current={selected === sample.id ? 'true' : undefined}
+            onClick={() => onSelect(sample)}>{sample.accession}</button>)}
+        </>}
       </div>}
       <div className="queue-labels">
-        <span>{onBulk && <input type="checkbox" aria-label="Select all matching samples"
-          disabled={busy || !matches.length} checked={!!matches.length && chosen.length === matches.length}
-          ref={input => { if (input) input.indeterminate = chosen.length > 0 && chosen.length < matches.length }}
-          onChange={event => setChecked(new Set(event.target.checked ? matches.map(sample => sample.id) : []))} />}Sample</span>
+        <span><input type="checkbox" aria-label="Select all matching samples"
+          disabled={busy || !matches.length} checked={!!matches.length && visibleCount === matches.length}
+          ref={input => { if (input) input.indeterminate = visibleCount > 0 && visibleCount < matches.length }}
+          onChange={event => setSelection(matches, event.target.checked)} />Sample</span>
         <span>Status</span>
       </div>
       {matches.length === 0 ? (
@@ -83,23 +121,25 @@ export function SampleList({ onBulk, busy, title, samples, selected, search, onS
       ) : (
         <ul className="sample-list">
           {matches.map((sample) => (
-            <li key={sample.id} className={onBulk ? 'selectable-sample' : undefined}>
-              {onBulk && <input type="checkbox" aria-label={'Select ' + sample.accession} disabled={busy}
-                checked={checked.has(sample.id)} onChange={event => {
-                  const next = new Set(checked)
-                  if (event.target.checked) next.add(sample.id)
-                  else next.delete(sample.id)
-                  setChecked(next)
-                }} />}
-              <button type="button" className={'sample-row' + (selected === sample.id ? ' selected' : '')}
-                aria-current={selected === sample.id ? 'true' : undefined} onClick={() => onSelect(sample)}>
-                <span className="sample-icon"><FlaskConical size={17} aria-hidden="true" /></span>
+            <li key={sample.id} className="selectable-sample">
+              <input type="checkbox" aria-label={'Select ' + sample.accession} disabled={busy}
+                checked={checked.has(sample.id)} onChange={event => setSelection([sample], event.target.checked)} />
+              <button type="button" className={'sample-row' + ((selecting ? checked.has(sample.id) : selected === sample.id) ? ' selected' : '')}
+                aria-current={!selecting && selected === sample.id ? 'true' : undefined}
+                aria-pressed={selecting ? checked.has(sample.id) : undefined}
+                onClick={event => {
+                  if (busy) return
+                  if (selecting || event.metaKey || event.ctrlKey) {
+                    setSelection([sample], !checked.has(sample.id))
+                  } else onSelect(sample)
+                }}>
                 <span className="sample-row-main">
                   <strong>{sample.accession}</strong>
                   <small>{sampleTypes[sample.sample_type]} <span aria-hidden="true">·</span> {containers[sample.container_type]}</small>
+                  {sample.current_step_label && <small>{sample.current_step_label}</small>}
                 </span>
                 <StatusBadge status={sample.status} />
-                <ChevronRight className="row-chevron" size={15} aria-hidden="true" />
+                {!selecting && <ChevronRight className="row-chevron" size={15} aria-hidden="true" />}
               </button>
             </li>
           ))}

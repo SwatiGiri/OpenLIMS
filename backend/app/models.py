@@ -161,3 +161,25 @@ class WorkflowEvent(Base):
     actor: Mapped[LabUser] = relationship(lazy="joined")
     reagent_lot: Mapped[ReagentLot | None] = relationship(lazy="joined")
     instrument: Mapped[Instrument | None] = relationship(lazy="joined")
+
+
+class Batch(Base):
+    __tablename__ = "batches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    workflow_id: Mapped[int] = mapped_column(ForeignKey("workflows.id"))
+    step: Mapped[str] = mapped_column(String(50))
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("lab_users.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    created_by: Mapped[LabUser] = relationship(lazy="joined")
+    members: Mapped[list["BatchMember"]] = relationship(order_by="BatchMember.sample_id")
+
+
+class BatchMember(Base):
+    __tablename__ = "batch_members"
+
+    batch_id: Mapped[int] = mapped_column(ForeignKey("batches.id"), primary_key=True)
+    sample_id: Mapped[int] = mapped_column(ForeignKey("samples.id"), primary_key=True)

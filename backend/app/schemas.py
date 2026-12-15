@@ -132,6 +132,8 @@ class SampleView(BaseModel):
     expires_on: date | None
     status: Status
     current_step_label: str | None
+    workflow_id: int | None
+    current_step: str | None
 
 
 class EventView(BaseModel):
@@ -163,3 +165,25 @@ class RunView(BaseModel):
 class SampleDetail(SampleView):
     received_by: UserView
     run: RunView | None
+
+
+class BatchCreate(BaseModel):
+    name: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=100, pattern=r"^[^\x00]+$")
+    ]
+    workflow_id: int = Field(gt=0)
+    step: str = Field(min_length=1, max_length=50)
+    sample_ids: list[Annotated[int, Field(gt=0)]] = Field(min_length=2)
+
+    @field_validator("sample_ids")
+    @classmethod
+    def distinct_samples(cls, ids: list[int]) -> list[int]:
+        if len(set(ids)) != len(ids):
+            raise ValueError("Select distinct samples.")
+        return ids
+
+
+class BatchView(BatchCreate):
+    id: int
+    created_at: datetime
+    created_by: str

@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
-from . import admin, auth, inventory, workflow_authoring
+from . import admin, auth, batches, inventory, workflow_authoring
 from .auth import Admin, CurrentUser, LabOperator
 from .db import Database
 from .models import Sample, Workflow, WorkflowRun
@@ -26,6 +26,7 @@ from .workflow import StaleRunError, advance_workflow, assign_workflow
 
 app = FastAPI(title="OpenLIMS")
 app.include_router(auth.router)
+app.include_router(batches.router)
 app.include_router(admin.router)
 app.include_router(inventory.router)
 app.include_router(workflow_authoring.router)
@@ -92,6 +93,8 @@ def sample_view(sample: Sample) -> SampleView:
         expires_on=sample.expires_on,
         status=step["status"] if step else "unassigned",
         current_step_label=step["label"] if step else None,
+        workflow_id=sample.run.workflow_id if sample.run else None,
+        current_step=sample.run.current_step if sample.run else None,
     )
 
 

@@ -28,9 +28,19 @@ Stop with `Ctrl+C` or `docker compose down`. PostgreSQL data lives in a named vo
 
 ## Bulk actions
 
-As a lab user, check individual samples or use the header checkbox to select all matches. Changing the queue or search clears the selection. Choose **Bulk actions** to assign an active workflow to unassigned samples or move samples that share a workflow version and current step.
+Choose **Select samples** and click each row, or start with a checkbox. Search keeps earlier selections. The header checkbox toggles only visible matches. Use **Cancel selection** to return to opening records. Switching queues, batches or workflow steps clears the selection. Admins can click a selected ID to review its record.
+
+As a lab user, choose **Bulk actions** to assign an active workflow to unassigned samples or move samples that share a workflow version and current step.
 
 Review the eligible and skipped IDs before applying. Any inventory choices and note or failure reason apply to every eligible sample. Use individual records for measurements. Each save is independent. Check the results for conflicts before retrying failed records.
+
+## Track samples in batches
+
+1. As a lab user, open **All samples** and filter by **Current workflow step**. Select at least two samples at the same workflow version and step.
+2. Choose **Create batch**, review the IDs, and enter a unique name. The batch records its creator, creation time, workflow version, and starting step. Creating it does not move samples.
+3. Reopen a batch from the **Batch** menu or a member’s sample record. Choose a step count to see its members and use **Bulk actions** to move eligible samples. Refresh to see changes made by other users.
+
+Membership is fixed. A sample can belong to multiple batches, so you can group a subset again at a later step without losing its earlier batch. Admins can view batches.
 
 ## Author a workflow as an admin
 
