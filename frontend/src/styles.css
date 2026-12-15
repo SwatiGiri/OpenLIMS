@@ -337,3 +337,19 @@ textarea { resize: vertical; }
   .session-controls .button { min-height: 30px; padding: 5px 8px; }
   .session-controls .button svg { display: none; }
 }
+
+.queue-labels > span { display: flex; align-items: center; gap: 10px; }
+.queue input[type=checkbox] { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+.selectable-sample { position: relative; }
+.selectable-sample input { position: absolute; left: 19px; top: calc(50% - 8px); }
+.selectable-sample .sample-row { padding-left: 45px; grid-template-columns: minmax(0, 1fr) auto auto; }
+.selectable-sample .sample-icon { display: none; }
+.bulk-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--tint); padding: 9px 15px; font-size: 13px; }
+.bulk-toolbar .button { margin-left: auto; min-height: 32px; padding: 6px 10px; }
+.bulk-summary { background: var(--tint); border-radius: 8px; padding: 12px; font-size: 13px; overflow-wrap: anywhere; line-height: 1.5; max-height: 32vh; overflow: auto; }
+.bulk-summary p + strong { display: block; margin-top: 8px; }
+.bulk-fields { display: grid; gap: 12px; min-width: 0; }
+@media (max-width: 620px) {
+  .selectable-sample input { left: 10px; }
+  .selectable-sample .sample-row { padding-left: 36px; }
+}

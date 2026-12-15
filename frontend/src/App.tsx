@@ -6,6 +6,7 @@ import { ApiError, api, errorMessage, latestWorkflows, roleNames } from './api'
 import type { Account, Sample, SampleDetail, Status, Workflow } from './api'
 import { NewSampleDialog, SampleList, SampleRecord, statuses } from './Samples'
 
+import { BulkDialog } from './BulkDialog'
 import { Inventory } from './Inventory'
 import { Brand, SignIn } from './SignIn'
 import { Users } from './Users'
@@ -87,6 +88,7 @@ function Workspace({ user, logout, signingOut, sessionError }: {
   const [selected, setSelected] = useState<number | null>(null)
   const [detail, setDetail] = useState<SampleDetail | null>(null)
   const [search, setSearch] = useState('')
+  const [bulk, setBulk] = useState<Sample[]>()
   const [registering, setRegistering] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -256,7 +258,7 @@ function Workspace({ user, logout, signingOut, sessionError }: {
 
           {isSamples && !loading && !loadError && (
             <div className="workspace">
-              <SampleList title={queueTitle} samples={visible} selected={selected} search={search} onSearch={setSearch}
+              <SampleList key={view} onBulk={canProcess ? setBulk : undefined} busy={busy} title={queueTitle} samples={visible} selected={selected} search={search} onSearch={setSearch}
                 onSelect={(sample) => {
                   if (busy) return
                   setActionError('')
@@ -279,6 +281,15 @@ function Workspace({ user, logout, signingOut, sessionError }: {
           )}
         </div>
       </main>
+      {bulk && <BulkDialog samples={bulk} workflows={assignableWorkflows} onClose={completed => {
+        setBulk(undefined)
+        if (completed) {
+          setLoading(true)
+          setDetail(null)
+          setActionError('')
+          setRefresh(count => count + 1)
+        }
+      }} />}
       {registering && <NewSampleDialog busy={busy} error={actionError} onClose={closeRegistration} mutate={mutate} />}
     </div>
   )

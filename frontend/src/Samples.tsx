@@ -33,6 +33,8 @@ export function StatusBadge({ status }: { status: Status }) {
 }
 
 interface SampleListProps {
+  onBulk?: (samples: Sample[]) => void
+  busy: boolean
   title: string
   samples: Sample[]
   selected: number | null
@@ -41,12 +43,15 @@ interface SampleListProps {
   onSelect: (sample: Sample) => void
 }
 
-export function SampleList({ title, samples, selected, search, onSearch, onSelect }: SampleListProps) {
+export function SampleList({ onBulk, busy, title, samples, selected, search, onSearch, onSelect }: SampleListProps) {
+  const [checked, setChecked] = useState<Set<number>>(new Set())
   const query = search.trim().toLowerCase()
   const matches = samples.filter((sample) =>
     [sample.accession, sampleTypes[sample.sample_type], containers[sample.container_type]]
       .some((value) => value.toLowerCase().includes(query)),
   )
+
+  const chosen = matches.filter(sample => checked.has(sample.id))
 
   return (
     <section className="panel queue" aria-labelledby="queue-title">
@@ -58,16 +63,34 @@ export function SampleList({ title, samples, selected, search, onSearch, onSelec
         <label className="search">
           <Search size={16} aria-hidden="true" />
           <input type="search" aria-label="Search samples" placeholder="Search by ID, type or container"
-            value={search} onChange={(event) => onSearch(event.target.value)} />
+            value={search} onChange={(event) => { setChecked(new Set()); onSearch(event.target.value) }} />
         </label>
       </div>
-      <div className="queue-labels" aria-hidden="true"><span>Sample</span><span>Status</span></div>
+      {onBulk && chosen.length > 0 && <div className="bulk-toolbar">
+        <strong aria-live="polite">{chosen.length} selected</strong>
+        <button className="text-button" type="button" onClick={() => setChecked(new Set())}>Clear</button>
+        <button className="button primary" type="button" disabled={busy} onClick={() => onBulk(chosen)}>Bulk actions</button>
+      </div>}
+      <div className="queue-labels">
+        <span>{onBulk && <input type="checkbox" aria-label="Select all matching samples"
+          disabled={busy || !matches.length} checked={!!matches.length && chosen.length === matches.length}
+          ref={input => { if (input) input.indeterminate = chosen.length > 0 && chosen.length < matches.length }}
+          onChange={event => setChecked(new Set(event.target.checked ? matches.map(sample => sample.id) : []))} />}Sample</span>
+        <span>Status</span>
+      </div>
       {matches.length === 0 ? (
         <div className="empty"><Inbox size={23} /><p>{query ? 'No matching samples' : 'No samples in this queue'}</p></div>
       ) : (
         <ul className="sample-list">
           {matches.map((sample) => (
-            <li key={sample.id}>
+            <li key={sample.id} className={onBulk ? 'selectable-sample' : undefined}>
+              {onBulk && <input type="checkbox" aria-label={'Select ' + sample.accession} disabled={busy}
+                checked={checked.has(sample.id)} onChange={event => {
+                  const next = new Set(checked)
+                  if (event.target.checked) next.add(sample.id)
+                  else next.delete(sample.id)
+                  setChecked(next)
+                }} />}
               <button type="button" className={'sample-row' + (selected === sample.id ? ' selected' : '')}
                 aria-current={selected === sample.id ? 'true' : undefined} onClick={() => onSelect(sample)}>
                 <span className="sample-icon"><FlaskConical size={17} aria-hidden="true" /></span>
@@ -226,7 +249,7 @@ export function SampleRecord({ sample, workflows, busy, canProcess, mutate }: {
   )
 }
 
-function StepInventory({ requirements, required, refresh }: {
+export function StepInventory({ requirements, required, refresh }: {
   requirements: StepRequirements
   required: boolean
   refresh: number

@@ -26,6 +26,12 @@ To try the sample workflow, sign in as the lab user.
 
 Stop with `Ctrl+C` or `docker compose down`. PostgreSQL data lives in a named volume and survives both. The seed can rerun without overwriting existing records.
 
+## Bulk actions
+
+As a lab user, check individual samples or use the header checkbox to select all matches. Changing the queue or search clears the selection. Choose **Bulk actions** to assign an active workflow to unassigned samples or move samples that share a workflow version and current step.
+
+Review the eligible and skipped IDs before applying. Any inventory choices and note or failure reason apply to every eligible sample. Use individual records for measurements. Each save is independent. Check the results for conflicts before retrying failed records.
+
 ## Author a workflow as an admin
 
 1. Open **Workflows → New workflow** and send the workflow assistant a description of where a sample starts, where an operator can move it, and how it ends. For example, “Sample records start in review. Approve them, fail them, or send them back for correction. Corrected records return to review.”
