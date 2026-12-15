@@ -12,6 +12,7 @@ from .models import (
     WorkflowRun,
 )
 from .schemas import Transition
+from .state_machine import move_state
 
 
 def assign_workflow(sample: Sample, workflow: Workflow, actor: LabUser) -> WorkflowRun:
@@ -39,11 +40,11 @@ def advance_workflow(
             "This sample has already moved. Review the updated workflow and try again."
         )
 
-    current = run.workflow.steps[run.current_step]
-    if transition.to_step not in current["next"]:
-        raise ValueError("That step is unavailable from the sample’s current step.")
-
-    destination = run.workflow.steps[transition.to_step]
+    destination_id = move_state(
+        run.workflow.statechart, run.current_step, transition.to_step
+    )
+    current = run.workflow.step_details[run.current_step]
+    destination = run.workflow.step_details[destination_id]
     failed = destination["status"] == "failed"
     if failed and not transition.note:
         raise ValueError("Enter a reason for marking this sample as failed.")
@@ -91,7 +92,7 @@ def advance_workflow(
         WorkflowEvent(
             revision=run.revision + 1,
             from_step=run.current_step,
-            to_step=transition.to_step,
+            to_step=destination_id,
             actor=actor,
             note=transition.note or None,
             volume_ul=transition.volume_ul,
@@ -104,5 +105,5 @@ def advance_workflow(
             ),
         )
     )
-    run.current_step = transition.to_step
+    run.current_step = destination_id
     run.revision += 1

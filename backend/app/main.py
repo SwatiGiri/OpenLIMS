@@ -82,7 +82,7 @@ def health(session: Database) -> dict[str, str]:
 
 
 def sample_view(sample: Sample) -> SampleView:
-    step = sample.run.workflow.steps[sample.run.current_step] if sample.run else None
+    step = sample.run.workflow.step_details[sample.run.current_step] if sample.run else None
     return SampleView(
         id=sample.id,
         accession=sample.accession,
@@ -132,31 +132,22 @@ def list_workflows(session: Database, _user: CurrentUser) -> list[WorkflowView]:
 def publish_workflow_requirements(
     workflow_id: int, body: WorkflowRequirements, session: Database, _actor: Admin
 ) -> WorkflowView:
-    workflow = session.scalar(
-        select(Workflow).where(Workflow.id == workflow_id).with_for_update()
-    )
-    if workflow is None:
-        raise HTTPException(404, "Workflow not found.")
-    newer = session.scalar(
-        select(Workflow.id)
-        .where(Workflow.code == workflow.code, Workflow.version > workflow.version)
-        .limit(1)
-    )
-    if newer is not None:
-        raise HTTPException(
-            409, "A newer workflow version is available. Edit its requirements."
-        )
+    workflow = workflow_authoring.editable_workflow(workflow_id, session, lock=True)
 
-    steps = dict(workflow.steps)
+    steps = dict(workflow.step_details)
     for step_id, requirements in body.steps.items():
         step = steps.get(step_id)
-        if step is None or step["status"] != "in-progress" or not step["next"]:
+        if (
+            step is None
+            or step["status"] != "in-progress"
+            or not workflow.statechart["states"][step_id].get("transitions")
+        ):
             raise HTTPException(
                 422, "Requirements can only be set on steps that can be processed."
             )
         if StepRequirements.model_validate(step) != requirements:
             steps[step_id] = {**step, **requirements.model_dump()}
-    if steps == workflow.steps:
+    if steps == workflow.step_details:
         raise HTTPException(
             422, "Change at least one step requirement before publishing."
         )
@@ -167,7 +158,9 @@ def publish_workflow_requirements(
         name=workflow.name,
         description=workflow.description,
         initial_step=workflow.initial_step,
-        steps=steps,
+        active=workflow.active,
+        statechart=workflow.statechart,
+        step_details=steps,
     )
     session.add(new_version)
     session.flush()
@@ -218,9 +211,11 @@ def start_run(
     if sample.run is not None:
         raise HTTPException(409, "This sample already has a workflow.")
 
-    workflow = session.get(Workflow, body.workflow_id)
+    workflow = session.get(Workflow, body.workflow_id, with_for_update={"read": True})
     if workflow is None:
         raise HTTPException(404, "Workflow not found.")
+    if not workflow.active:
+        raise HTTPException(409, "This workflow is inactive. Choose an active workflow.")
 
     session.add(assign_workflow(sample, workflow, actor))
     session.flush()

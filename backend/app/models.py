@@ -9,6 +9,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -83,7 +84,24 @@ class Workflow(Base):
     name: Mapped[str] = mapped_column(String(100))
     description: Mapped[str] = mapped_column(String(300))
     initial_step: Mapped[str] = mapped_column(String(50))
-    steps: Mapped[dict] = mapped_column(JSONB)
+    active: Mapped[bool] = mapped_column(server_default=true())
+    statechart: Mapped[dict] = mapped_column(JSONB)
+    step_details: Mapped[dict] = mapped_column("steps", JSONB)
+
+    @property
+    def steps(self) -> dict:
+        return {
+            step_id: {
+                **details,
+                "next": [
+                    move["target"]
+                    for move in self.statechart["states"][step_id].get(
+                        "transitions", []
+                    )
+                ],
+            }
+            for step_id, details in self.step_details.items()
+        }
 
 
 class Sample(Base):

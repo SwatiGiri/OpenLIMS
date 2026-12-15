@@ -1,7 +1,7 @@
 import {
   CheckCircle2, ChevronRight, CircleDashed, FlaskConical, GitBranch, Inbox, Layers3, LogOut, Package, Plus, UsersRound, XCircle,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { ApiError, api, errorMessage, latestWorkflows, roleNames } from './api'
 import type { Account, Sample, SampleDetail, Status, Workflow } from './api'
 import { NewSampleDialog, SampleList, SampleRecord, statuses } from './Samples'
@@ -9,7 +9,8 @@ import { NewSampleDialog, SampleList, SampleRecord, statuses } from './Samples'
 import { Inventory } from './Inventory'
 import { Brand, SignIn } from './SignIn'
 import { Users } from './Users'
-import { WorkflowCatalog } from './Workflows'
+
+const WorkflowCatalog = lazy(() => import('./Workflows').then(({ WorkflowCatalog }) => ({ default: WorkflowCatalog })))
 
 const queues = [
   { id: 'all', label: 'All samples', icon: Layers3 },
@@ -157,6 +158,10 @@ function Workspace({ user, logout, signingOut, sessionError }: {
       if (targetId !== undefined && error instanceof ApiError && error.status === 409) {
         const updated = await api.sample(targetId).catch(() => null)
         if (updated) acceptSample(updated)
+        if (updated && !updated.run) {
+          const latest = await api.workflows().catch(() => null)
+          if (latest) setWorkflows(latest)
+        }
       }
       setActionError(errorMessage(error))
       return false
@@ -181,7 +186,7 @@ function Workspace({ user, logout, signingOut, sessionError }: {
         : 'Track samples and their progress through the lab.'
   const visible = view === 'all' ? samples : samples.filter((sample) => sample.status === view)
   const queueTitle = isSamples && view !== 'all' ? statuses[view] : 'All samples'
-  const assignableWorkflows = latestWorkflows(workflows)
+  const assignableWorkflows = latestWorkflows(workflows).filter((workflow) => workflow.active)
   const canProcess = user.role === 'lab_user'
   const initials = user.name.split(/\s+/).slice(0, 2).map((name) => name[0]).join('').toUpperCase()
 
@@ -238,10 +243,16 @@ function Workspace({ user, logout, signingOut, sessionError }: {
           {(isSamples || isWorkflows) && loading && <div className="panel empty" role="status">Loading workspace…</div>}
           {isUsers && <Users currentUser={user} />}
           {isInventory && <Inventory canRegister={canProcess} />}
-          {isWorkflows && !loading && !loadError && <WorkflowCatalog workflows={workflows} canEdit={user.role === 'admin'}
-            onPublished={(workflow) => setWorkflows((items) => [...items, workflow]
-              .sort((a, b) => a.name.localeCompare(b.name) || b.version - a.version))}
-            onRefresh={() => setRefresh((count) => count + 1)} />}
+          {isWorkflows && !loading && !loadError && (
+            <Suspense fallback={<div className="panel empty" role="status">Loading workflows…</div>}>
+              <WorkflowCatalog workflows={workflows} canEdit={user.role === 'admin'}
+                onPublished={(workflow) => setWorkflows((items) => [...items, workflow]
+                  .sort((a, b) => a.name.localeCompare(b.name) || b.version - a.version))}
+                onAvailabilityChanged={(workflow) => setWorkflows((items) => items.map((item) =>
+                  item.code === workflow.code ? { ...item, active: workflow.active } : item))}
+                onRefresh={() => setRefresh((count) => count + 1)} />
+            </Suspense>
+          )}
 
           {isSamples && !loading && !loadError && (
             <div className="workspace">

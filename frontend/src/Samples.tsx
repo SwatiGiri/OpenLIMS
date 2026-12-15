@@ -102,7 +102,8 @@ export function SampleRecord({ sample, workflows, busy, canProcess, mutate }: {
   const current = run?.workflow.steps[run.current_step]
   const next = run && current ? current.next : []
   const selectedStep = run?.workflow.steps[target]
-  const selectedWorkflowId = workflowId || (workflows[0] ? String(workflows[0].id) : '')
+  const selectedWorkflowId = workflows.some((workflow) => String(workflow.id) === workflowId)
+    ? workflowId : workflows[0] ? String(workflows[0].id) : ''
 
   function assign(event: FormEvent) {
     event.preventDefault()

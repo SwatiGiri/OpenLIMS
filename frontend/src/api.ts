@@ -57,8 +57,25 @@ export interface Workflow {
   name: string
   description: string
   version: number
+  active: boolean
   initial_step: string
   steps: Record<string, Step>
+}
+
+export interface WorkflowChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+interface WorkflowTestStep {
+  id: string
+  label: string
+  status: Step['status']
+}
+
+export interface WorkflowTestRun {
+  history: WorkflowTestStep[]
+  available: WorkflowTestStep[]
 }
 
 export interface ReagentInput {
@@ -168,8 +185,17 @@ export const api = {
   updateRole: (id: number, role: Role) => write<Account>('/admin/users/' + id, { role }, 'PATCH'),
   samples: (signal?: AbortSignal) => request<Sample[]>('/samples', { signal }),
   workflows: (signal?: AbortSignal) => request<Workflow[]>('/workflows', { signal }),
-  draftWorkflow: (description: string) => write<{ source: string }>('/admin/workflows/draft', { description }),
+  chatAboutWorkflow: (messages: WorkflowChatMessage[], source: string | null) =>
+    write<{ message: string; source: string | null }>('/admin/workflows/draft/chat', { messages, source }),
+  openWorkflowDraft: (id: number, signal?: AbortSignal) =>
+    request<{ source: string }>('/admin/workflows/' + id + '/draft', { signal }),
+  testWorkflowDraft: (source: string, moves: string[]) =>
+    write<WorkflowTestRun>('/admin/workflows/draft/test', { source, moves }),
   publishWorkflow: (source: string) => write<Workflow>('/admin/workflows', { source }),
+  publishWorkflowVersion: (id: number, source: string) =>
+    write<Workflow>('/admin/workflows/' + id + '/versions', { source }),
+  setWorkflowAvailability: (id: number, active: boolean) =>
+    write<Workflow>('/admin/workflows/' + id + '/availability', { active }, 'PATCH'),
   publishRequirements: (id: number, steps: Record<string, StepRequirements>) => write<Workflow>(
     '/workflows/' + id + '/versions', { steps },
   ),

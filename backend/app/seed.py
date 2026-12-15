@@ -20,19 +20,30 @@ SAMPLE_INTAKE = {
     "name": "Sample intake",
     "description": "Check a sample at intake, then review the record and capture the outcome.",
     "initial_step": "intake",
-    "steps": {
-        "intake": {
-            "label": "Intake check",
-            "status": "in-progress",
-            "next": ["review", "failed"],
-        },
-        "review": {
-            "label": "Review",
-            "status": "in-progress",
-            "next": ["complete", "failed"],
-        },
-        "complete": {"label": "Completed", "status": "completed", "next": []},
-        "failed": {"label": "Failed", "status": "failed", "next": []},
+    "statechart": {
+        "states": {
+            "intake": {
+                "initial": True,
+                "transitions": [
+                    {"event": "send-for-review", "target": "review"},
+                    {"event": "fail", "target": "failed"},
+                ],
+            },
+            "review": {
+                "transitions": [
+                    {"event": "complete", "target": "complete"},
+                    {"event": "fail", "target": "failed"},
+                ],
+            },
+            "complete": {"final": True},
+            "failed": {"final": True},
+        }
+    },
+    "step_details": {
+        "intake": {"label": "Intake check", "status": "in-progress"},
+        "review": {"label": "Review", "status": "in-progress"},
+        "complete": {"label": "Completed", "status": "completed"},
+        "failed": {"label": "Failed", "status": "failed"},
     },
 }
 

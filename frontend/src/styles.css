@@ -190,15 +190,79 @@ select, textarea, .new-sample-form input, .transition-form input {
   background: white; color: #262138; font-size: 13px; font-weight: 400;
 }
 textarea { resize: vertical; }
-.catalog-actions, .authoring-actions { display: flex; }
-.catalog-actions { justify-content: flex-end; }
-.workflow-authoring { width: min(740px, calc(100vw - 26px)); }
-.workflow-authoring-body { display: grid; gap: 18px; padding: 21px; }
+.catalog-actions { display: flex; justify-content: flex-end; }
+.workflow-card-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+.catalog-statechart { margin: 0 19px 16px; }
+.workflow-authoring { width: min(1120px, calc(100vw - 30px)); }
+.workflow-authoring-body { display: grid; gap: 14px; padding: 21px; }
+.workflow-authoring-body .notice { margin: 0; overflow-wrap: anywhere; }
+.authoring-workspace { display: grid; grid-template-columns: minmax(280px, .84fr) minmax(0, 1.16fr); gap: 13px; align-items: start; }
+.workflow-chat, .workflow-preview { min-width: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.authoring-pane-heading { min-height: 51px; padding: 9px 13px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); }
+.authoring-pane-heading h3 { font-size: 14px; font-weight: 700; }
+.authoring-pane-heading > svg { color: var(--accent); flex-shrink: 0; }
+.workflow-preview-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.workflow-preview-actions .button { min-height: 32px; padding: 4px 8px; }
+.workflow-preview .authoring-pane-heading { flex-wrap: wrap; }
+.workflow-authoring .dialog-actions { flex-wrap: wrap; }
+.workflow-transcript {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 12px;
+  height: clamp(190px, 37vh, 340px); overflow: auto; overscroll-behavior: contain;
+  padding: 16px; background: #fff;
+}
+.workflow-message { margin: 0; max-width: 90%; padding: 10px 12px; border-radius: 11px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workflow-message.assistant { background: #f2eff7; border-bottom-left-radius: 3px; }
+.workflow-message.user { align-self: flex-end; background: var(--accent); color: white; border-bottom-right-radius: 3px; }
+.workflow-thinking { color: var(--muted); font-size: 12px; }
+.workflow-composer { display: grid; gap: 7px; padding: 12px; border-top: 1px solid var(--line); }
+.workflow-input-row { display: flex; align-items: end; gap: 7px; }
+.workflow-input-row textarea { min-height: 66px; max-height: 180px; padding: 8px 9px; }
+.workflow-input-row button { min-width: 40px; padding: 8px; }
+.workflow-composer small { color: var(--muted); line-height: 1.35; }
+.workflow-preview-name { padding: 10px 13px 0; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.workflow-preview-empty { min-height: clamp(236px, 48vh, 420px); display: grid; place-content: center; justify-items: center; gap: 13px; padding: 16px; color: var(--muted); background: #fbf9fe; text-align: center; font-size: 13px; }
+.workflow-preview-empty svg { color: #9074c5; }
 .authoring-form, .authoring-form label { display: grid; gap: 8px; min-width: 0; }
-.authoring-form + .authoring-form { border-top: 1px solid var(--line); padding-top: 16px; }
+.authoring-form { padding: 12px; border-top: 1px solid var(--line); }
+.authoring-form[hidden] { display: none; }
 .authoring-form label { font-size: 12px; font-weight: 650; }
-.authoring-form .notice { margin: 0; overflow-wrap: anywhere; }
+.authoring-form .text-button { justify-self: start; margin-left: 0; padding: 2px 0; color: var(--accent-dark); }
+.workflow-test { display: grid; gap: 9px; border-top: 1px solid var(--line); padding: 12px 13px 14px; }
+.workflow-test-heading, .workflow-test-moves { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.workflow-test-heading h4 { margin: 0; font-size: 14px; }
+.workflow-test-help { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.workflow-test-current { font-size: 13px; }
+.workflow-test-current strong { margin-left: 4px; overflow-wrap: anywhere; }
+.workflow-test-path { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.workflow-test-path li { overflow-wrap: anywhere; }
+.workflow-test-path li + li::before { content: "→"; margin-right: 8px; }
+.workflow-test-moves .button { white-space: normal; text-align: left; min-height: 32px; overflow-wrap: anywhere; }
 .workflow-source { font-family: ui-monospace, monospace; line-height: 1.5; tab-size: 2; }
+.statechart-canvas { width: 100%; height: clamp(245px, 46vh, 410px); background: #fbf9fe; --xy-edge-stroke: #74628e; }
+.statechart-canvas .react-flow { color-scheme: light; }
+.workflow-preview .statechart-canvas { border-radius: 0; }
+.catalog-statechart .statechart-canvas { height: 300px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.statechart-node {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  width: 100%; height: 100%; padding: 6px 9px; text-align: center; color: #352b48;
+  border: 1px solid #cdbfe1; border-radius: 10px; background: #fff; box-shadow: 0 2px 5px #271b3813;
+}
+.statechart-node strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 14px; line-height: 1.18; }
+.statechart-node > span { font-size: 11px; font-weight: 650; }
+.statechart-node.statechart-start { border-color: #9373c9; background: #f1eafa; color: #4d3286; }
+.statechart-node.statechart-completed { border-color: #8ebaa1; background: #eaf6ee; color: #23543c; }
+.statechart-node.statechart-failed { border-color: #d5a7aa; background: #fff0f1; color: #852f3a; }
+.statechart-node.statechart-current { outline: 3px solid var(--accent); outline-offset: 3px; }
+.statechart-node .statechart-handle { visibility: hidden; }
+.statechart-canvas .statechart-edge { stroke-width: 1.7; stroke-linejoin: round; }
+
+@media (max-width: 720px) {
+  .workflow-authoring-body { padding: 14px; }
+  .authoring-workspace { grid-template-columns: minmax(0, 1fr); }
+  .workflow-transcript { height: clamp(146px, 26vh, 225px); }
+  .workflow-preview-empty { min-height: 165px; }
+  .statechart-canvas { height: 255px; }
+}
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; border: 0;

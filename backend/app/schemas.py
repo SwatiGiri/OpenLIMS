@@ -116,6 +116,7 @@ class WorkflowView(BaseModel):
     name: str
     description: str
     version: int
+    active: bool
     initial_step: str
     steps: dict[str, StepView]
 

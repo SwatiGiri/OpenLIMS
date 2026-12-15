@@ -5,23 +5,43 @@ import { ApiError, api, errorMessage, latestWorkflows } from './api'
 import type { StepRequirements, Workflow } from './api'
 import { StatusBadge } from './Samples'
 import { WorkflowAuthoringDialog } from './WorkflowAuthoring'
+import { WorkflowDiagram } from './WorkflowDiagram'
 
-export function WorkflowCatalog({ workflows, canEdit, onPublished, onRefresh }: {
+export function WorkflowCatalog({ workflows, canEdit, onPublished, onAvailabilityChanged, onRefresh }: {
   workflows: Workflow[]
   canEdit: boolean
   onPublished: (workflow: Workflow) => void
+  onAvailabilityChanged: (workflow: Workflow) => void
   onRefresh: () => void
 }) {
   const [editing, setEditing] = useState<Workflow | null>(null)
-  const [creating, setCreating] = useState(false)
+  const [authoring, setAuthoring] = useState<{ base?: Workflow } | null>(null)
   const [feedback, setFeedback] = useState('')
+  const [availabilityError, setAvailabilityError] = useState('')
+  const [availabilityPending, setAvailabilityPending] = useState<number | null>(null)
+  const [viewingDiagram, setViewingDiagram] = useState<number | null>(null)
   const latest = new Set(latestWorkflows(workflows).map((workflow) => workflow.id))
 
   function published(workflow: Workflow) {
     setEditing(null)
-    setCreating(false)
+    setAuthoring(null)
     setFeedback('Published ' + workflow.name + ' version ' + workflow.version + '.')
     onPublished(workflow)
+  }
+
+  async function changeAvailability(workflow: Workflow) {
+    setAvailabilityPending(workflow.id)
+    setAvailabilityError('')
+    setFeedback('')
+    try {
+      const updated = await api.setWorkflowAvailability(workflow.id, !workflow.active)
+      onAvailabilityChanged(updated)
+      setFeedback(updated.active ? updated.name + ' is available for new assignments.' : updated.name + ' is inactive.')
+    } catch (error) {
+      setAvailabilityError(errorMessage(error))
+    } finally {
+      setAvailabilityPending(null)
+    }
   }
 
   return (
@@ -29,10 +49,13 @@ export function WorkflowCatalog({ workflows, canEdit, onPublished, onRefresh }: 
       {canEdit && <div className="catalog-actions">
         <button className="button primary" type="button" onClick={() => {
           setFeedback('')
-          setCreating(true)
+          setAuthoring({})
         }}><Plus size={17} aria-hidden="true" />New workflow</button>
       </div>}
       {feedback && <p className="notice success" role="status">{feedback}</p>}
+      {availabilityError && <p className="notice error" role="alert">{availabilityError}
+        <button type="button" className="text-button" onClick={onRefresh}>Reload workflows</button>
+      </p>}
       {workflows.length === 0 && <div className="panel empty">No workflow definitions available.</div>}
       {workflows.map((workflow) => {
         const stepIds = Object.keys(workflow.steps).sort((left, right) => {
@@ -43,7 +66,8 @@ export function WorkflowCatalog({ workflows, canEdit, onPublished, onRefresh }: 
           return ['in-progress', 'completed', 'failed'].indexOf(a.status)
             - ['in-progress', 'completed', 'failed'].indexOf(b.status)
         })
-        const canEditWorkflow = canEdit && latest.has(workflow.id) && stepIds.some((id) =>
+        const canEditWorkflow = canEdit && latest.has(workflow.id)
+        const canEditRequirements = canEditWorkflow && stepIds.some((id) =>
           workflow.steps[id].status === 'in-progress' && workflow.steps[id].next.length > 0,
         )
         return (
@@ -51,14 +75,31 @@ export function WorkflowCatalog({ workflows, canEdit, onPublished, onRefresh }: 
             <div className="record-heading workflow-heading">
               <div className="record-identity">
                 <span className="record-icon"><GitBranch size={22} aria-hidden="true" /></span>
-                <div><div className="record-label">Version {workflow.version}</div><h2>{workflow.name}</h2></div>
+                <div><div className="record-label">Version {workflow.version}</div><h2>{workflow.name}</h2>
+                  {!workflow.active && <span className="status status-unassigned">Inactive</span>}
+                </div>
               </div>
-              {canEditWorkflow && <button className="button secondary" type="button" onClick={() => {
-                setFeedback('')
-                setEditing(workflow)
-              }}>Edit requirements</button>}
+              <div className="workflow-card-actions">
+                <button className="button secondary" type="button" aria-expanded={viewingDiagram === workflow.id}
+                  onClick={() => setViewingDiagram(viewingDiagram === workflow.id ? null : workflow.id)}>
+                  {viewingDiagram === workflow.id ? 'Hide diagram' : 'View diagram'}
+                </button>
+                {canEditWorkflow && <button className="button secondary" type="button" onClick={() => {
+                  setFeedback('')
+                  setAuthoring({ base: workflow })
+                }}>Edit workflow</button>}
+                {canEditRequirements && <button className="button secondary" type="button" onClick={() => {
+                  setFeedback('')
+                  setEditing(workflow)
+                }}>Edit requirements</button>}
+                {canEditWorkflow && <button className="button secondary" type="button" disabled={availabilityPending !== null}
+                  onClick={() => void changeAvailability(workflow)}>
+                  {availabilityPending === workflow.id ? 'Saving…' : workflow.active ? 'Deactivate' : 'Reactivate'}
+                </button>}
+              </div>
             </div>
             <p className="workflow-description">{workflow.description}</p>
+            {viewingDiagram === workflow.id && <div className="catalog-statechart"><WorkflowDiagram definition={workflow} /></div>}
             <ul className="definition-steps">
               {stepIds.map((id) => {
                 const step = workflow.steps[id]
@@ -75,7 +116,10 @@ export function WorkflowCatalog({ workflows, canEdit, onPublished, onRefresh }: 
           </section>
         )
       })}
-      {creating && <WorkflowAuthoringDialog onClose={() => setCreating(false)} onPublished={published} />}
+      {authoring && <WorkflowAuthoringDialog workflow={authoring.base} onClose={(refresh) => {
+        setAuthoring(null)
+        if (refresh) onRefresh()
+      }} onPublished={published} />}
       {editing && <RequirementsDialog workflow={editing} onClose={() => setEditing(null)} onPublished={published} onRefresh={() => {
         setEditing(null)
         onRefresh()

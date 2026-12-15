@@ -28,9 +28,19 @@ Stop with `Ctrl+C` or `docker compose down`. PostgreSQL data lives in a named vo
 
 ## Author a workflow as an admin
 
-1. Open **Workflows → New workflow** and describe where a sample starts, where an operator can move it, and how it ends. For example, “Sample records start in review. Approve them, fail them, or send them back for correction. Corrected records return to review.”
-2. Select **Generate JSON draft**. The editor shows a declarative state machine with an `initial_step`, a list of `states`, and the allowed destinations in each state's `next` list. You can edit the draft or use **Use example JSON** to write a workflow locally without a key.
-3. Select **Publish workflow** to validate the definition and create version 1 under its unique `code`. Every state must be reachable and have a path to a terminal outcome. A lab user can then assign the workflow to a sample.
+1. Open **Workflows → New workflow** and send the workflow assistant a description of where a sample starts, where an operator can move it, and how it ends. For example, “Sample records start in review. Approve them, fail them, or send them back for correction. Corrected records return to review.”
+2. Review the state diagram. Answer follow-up questions in the same chat or ask for a change. To inspect or edit the draft directly, choose **Edit JSON**. **Use example JSON** lets you start from a template without an API key.
+3. Select **Publish workflow** to validate the definition and create version 1 under its unique `code`. Every state must be reachable and have a path to a terminal outcome. Use **View diagram** in the workflow catalog to review the published definition. A lab user can assign it to a sample, and `python-statemachine` executes the published transitions.
+
+The JSON editor shows the declarative graph under `statechart.states`. Mark the starting state with `initial: true`, terminal states with `final: true`, and allowed moves with `event` and `target` entries in each state's `transitions` list. The `steps` object contains OpenLIMS labels, statuses, and optional inventory requirements keyed by state ID.
+
+### Edit and test published workflows
+
+1. Select **Edit workflow** on the latest published version. Update the draft in chat or through **Edit JSON**.
+2. Select **Test workflow** and move the simulated sample through the allowed states. Use **Reset test** to try another path. Tests exercise the state machine without creating a sample or recording activity. Inventory and failure notes are checked during actual sample runs.
+3. When ready, select **Publish version**. Samples that already have a workflow keep their assigned version.
+
+Select **Deactivate** on the latest version to stop new assignments across all versions of that workflow. Existing sample runs can continue. **Reactivate** makes the latest version available for new assignments again.
 
 ### Enable OpenRouter drafts
 
@@ -45,7 +55,7 @@ Stop with `Ctrl+C` or `docker compose down`. PostgreSQL data lives in a named vo
 4. If the Compose stack is already running, apply the change with `docker compose up -d --build api`. For a new stack, use the normal startup command above. On a standalone deployment, restart the API process.
 5. Sign in as an OpenLIMS admin and generate a draft from **Workflows → New workflow**.
 
-The default is [`openai/gpt-4.1-mini`](https://openrouter.ai/openai/gpt-4.1-mini). Set `OPENROUTER_MODEL` to use another model with [structured output support](https://openrouter.ai/docs/guides/features/structured-outputs). Drafting sends the typed description to OpenRouter and requests routing to providers that deny data collection. Use generic workflow descriptions and keep patient information and sample identifiers out of prompts.
+The default is [`openai/gpt-4.1-mini`](https://openrouter.ai/openai/gpt-4.1-mini). Set `OPENROUTER_MODEL` to use another model with [structured output support](https://openrouter.ai/docs/guides/features/structured-outputs). Sending a chat message also sends recent conversation messages and the current draft to OpenRouter. OpenLIMS requests routing to providers that deny data collection. Use generic workflow details and keep patient information and sample identifiers out of messages and drafts.
 
 ## Register inventory and use it in a workflow
 
@@ -61,7 +71,7 @@ Inventory type matching ignores case. Lot numbers and instrument IDs are unique 
 - `frontend/src/App.tsx` loads the sample queues and connects the React views to the API.
 - `backend/app/main.py` exposes the sample and workflow endpoints. `backend/app/auth.py` handles sign-in and role checks, and `backend/app/admin.py` handles account management.
 - `backend/app/inventory.py` exposes reagent lot and instrument registration, availability, and calibration updates.
-- `backend/app/workflow.py` validates allowed transitions and writes activity. Each run points to a versioned definition, with one run per sample in this milestone. If an earlier screen submits a stale revision, the API responds with a conflict.
+- `backend/app/state_machine.py` loads the declarative graph with `python-statemachine`. `backend/app/workflow.py` checks inventory requirements and writes activity. Each run points to a versioned definition, with one run per sample in this milestone. If an earlier screen submits a stale revision, the API responds with a conflict.
 - `backend/app/workflow_authoring.py` generates and validates state machine JSON and publishes new workflow definitions.
 - `backend/migrations/` contains the database migration. `backend/app/seed.py` defines the example workflow and synthetic records.
 
