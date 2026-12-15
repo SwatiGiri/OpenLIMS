@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { api, errorMessage } from './api'
+import type { SearchTarget } from './search'
 import type { Batch, Sample, Workflow } from './api'
 
 export function stepKey(sample: Sample) {
   return sample.workflow_id ? sample.workflow_id + ':' + sample.current_step : ''
 }
 
-export function BatchFilters({ batches, batch, workflows, members, step, disabled, onBatch, onStep, onRefresh }: {
+export function BatchFilters({ target, batches, batch, workflows, members, step, disabled, onBatch, onStep, onRefresh }: {
+  target?: SearchTarget
   batches: Batch[]
   batch?: Batch
   workflows: Workflow[]
@@ -25,7 +27,7 @@ export function BatchFilters({ batches, batch, workflows, members, step, disable
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   const workflow = workflows.find(item => item.id === batch?.workflow_id)
-  return <section className="panel batch-filters" aria-label="Batch tracking">
+  return <section {...target?.('batch', batch?.id ?? null)} className="panel batch-filters" aria-label="Batch tracking">
     <label>Batch
       <select disabled={disabled} value={batch?.id ?? ''} onChange={event => onBatch(batches.find(item => item.id === Number(event.target.value)))}>
         <option value="">All samples</option>

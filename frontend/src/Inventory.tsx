@@ -1,3 +1,4 @@
+import type { SearchTarget } from './search'
 import { FlaskConical, Microscope, Plus, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -20,7 +21,7 @@ function InventoryStatus({ active, inactiveLabel }: { active: boolean; inactiveL
   </span>
 }
 
-export function Inventory({ canRegister }: { canRegister: boolean }) {
+export function Inventory({ canRegister, target }: { target?: SearchTarget; canRegister: boolean }) {
   const [reagents, setReagents] = useState<ReagentLot[]>([])
   const [instruments, setInstruments] = useState<Instrument[]>([])
   const [loading, setLoading] = useState(true)
@@ -44,6 +45,10 @@ export function Inventory({ canRegister }: { canRegister: boolean }) {
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [refresh])
+
+  useEffect(() => {
+    if (target) setSearch('')
+  }, [target])
 
   function startEdit(next: InventoryEdit) {
     setFeedback('')
@@ -79,7 +84,7 @@ export function Inventory({ canRegister }: { canRegister: boolean }) {
             </button>}
           </div>
           {visibleReagents.length ? <ul className="inventory-list">
-            {visibleReagents.map((lot) => <li key={lot.id}>
+            {visibleReagents.map((lot) => <li {...target?.('reagent', lot.id)} key={lot.id}>
               <div className="inventory-identity">
                 <strong>{lot.name}</strong>
                 <small>{lot.reagent_type} · Lot {lot.lot_number}</small>
@@ -99,7 +104,7 @@ export function Inventory({ canRegister }: { canRegister: boolean }) {
             </button>}
           </div>
           {visibleInstruments.length ? <ul className="inventory-list">
-            {visibleInstruments.map((instrument) => <li key={instrument.id}>
+            {visibleInstruments.map((instrument) => <li {...target?.('instrument', instrument.id)} key={instrument.id}>
               <div className="inventory-identity">
                 <strong>{instrument.instrument_id}</strong>
                 <small>{instrument.instrument_type}</small>

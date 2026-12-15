@@ -1,5 +1,5 @@
 import {
-  CheckCircle2, ChevronRight, CircleDashed, FlaskConical, GitBranch, Inbox, Layers3, LogOut, Package, Plus, UsersRound, XCircle,
+  CheckCircle2, ChevronRight, CircleDashed, FlaskConical, GitBranch, House, RefreshCw, Inbox, Layers3, LogOut, Package, Plus, Upload, UsersRound, XCircle,
 } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { ApiError, api, errorMessage, latestWorkflows, roleNames } from './api'
@@ -7,7 +7,12 @@ import type { Account, Batch, Sample, SampleDetail, Status, Workflow } from './a
 import { NewSampleDialog, SampleList, SampleRecord, statuses } from './Samples'
 
 import { BatchFilters, CreateBatchDialog, stepKey } from './Batches'
+import { ImportSamples } from './ImportSamples'
 import { BulkDialog } from './BulkDialog'
+import { GlobalSearch } from './GlobalSearch'
+import { searchTarget } from './search'
+import type { Destination, Kind, SearchTarget } from './search'
+import { AdminHome, LabHome } from './Dashboard'
 import { Inventory } from './Inventory'
 import { Brand, SignIn } from './SignIn'
 import { Users } from './Users'
@@ -22,7 +27,11 @@ const queues = [
   { id: 'failed', label: 'Failed', icon: XCircle },
 ] as const
 
-type View = 'all' | Status | 'workflows' | 'inventory' | 'users'
+type View = 'home' | 'all' | Status | 'workflows' | 'inventory' | 'users'
+
+const resultViews: Record<Kind, View> = {
+  sample: 'all', batch: 'all', workflow: 'workflows', user: 'users', instrument: 'inventory', reagent: 'inventory',
+}
 
 export function App() {
   const [user, setUser] = useState<Account | null>(null)
@@ -83,17 +92,21 @@ function Workspace({ user, logout, signingOut, sessionError }: {
   signingOut: boolean
   sessionError: string
 }) {
-  const [view, setView] = useState<View>(user.role === 'admin' ? 'users' : 'all')
+  const [view, setView] = useState<View>('home')
+  const [editWorkflow, setEditWorkflow] = useState<Workflow>()
+  const [loadingBatches, setLoadingBatches] = useState(true)
   const [samples, setSamples] = useState<Sample[]>([])
   const [workflows, setWorkflows] = useState<Workflow[]>([])
   const [selected, setSelected] = useState<number | null>(null)
   const [detail, setDetail] = useState<SampleDetail | null>(null)
+  const [target, setTarget] = useState<SearchTarget>()
   const [search, setSearch] = useState('')
   const [batches, setBatches] = useState<Batch[]>([])
   const [batchId, setBatchId] = useState<number>()
   const [step, setStep] = useState('')
   const [creatingBatch, setCreatingBatch] = useState<Sample[]>()
   const [bulk, setBulk] = useState<Sample[]>()
+  const [importing, setImporting] = useState(false)
   const [registering, setRegistering] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -114,7 +127,6 @@ function Workspace({ user, logout, signingOut, sessionError }: {
         if (controller.signal.aborted) return
         setSamples(sampleList)
         setWorkflows(workflowList)
-        setSelected((id) => id ?? sampleList[0]?.id ?? null)
       } catch (error) {
         if (!controller.signal.aborted) setLoadError(errorMessage(error))
       } finally {
@@ -122,10 +134,12 @@ function Workspace({ user, logout, signingOut, sessionError }: {
       }
     }
     void load()
+    setLoadingBatches(true)
     setBatchError(false)
     api.batches(controller.signal)
       .then(items => { if (!controller.signal.aborted) setBatches(items) })
       .catch(() => { if (!controller.signal.aborted) setBatchError(true) })
+      .finally(() => { if (!controller.signal.aborted) setLoadingBatches(false) })
     return () => controller.abort()
   }, [refresh])
 
@@ -139,15 +153,35 @@ function Workspace({ user, logout, signingOut, sessionError }: {
   }, [selected, refresh])
 
   function selectView(next: View) {
+    setEditWorkflow(undefined)
+    setTarget(undefined)
     setBatchId(undefined)
     setStep('')
     setView(next)
     setSearch('')
     setActionError('')
+    if (next === 'home') {
+      setSelected(null)
+      setLoading(true)
+      setRefresh(count => count + 1)
+    }
     if (next === 'all' || next in statuses) {
       const first = samples.find((sample) => next === 'all' || sample.status === next)
       setSelected(first?.id ?? null)
     }
+  }
+
+  function openResult(destination: Destination) {
+    const { kind, id } = destination
+    selectView(resultViews[kind])
+    if (kind === 'sample') setSelected(id)
+    if (kind === 'batch') setBatchId(id)
+    // Search can find records created by someone else since the workspace loaded.
+    if ((kind === 'sample' && !samples.some(item => item.id === id))
+      || (kind === 'workflow' && !workflows.some(item => item.id === id))
+      || (kind === 'batch' && !batches.some(item => item.id === id))
+      || loadError) setRefresh(count => count + 1)
+    setTarget(() => searchTarget(destination))
   }
 
   function acceptSample(sample: SampleDetail) {
@@ -192,9 +226,11 @@ function Workspace({ user, logout, signingOut, sessionError }: {
   const isWorkflows = view === 'workflows'
   const isUsers = view === 'users'
   const isInventory = view === 'inventory'
-  const isSamples = !isWorkflows && !isUsers && !isInventory
-  const pageTitle = isUsers ? 'Users' : isInventory ? 'Inventory' : isWorkflows ? 'Workflows' : 'Samples'
-  const pageDescription = isUsers ? 'Create accounts and assign roles.'
+  const isHome = view === 'home'
+  const isSamples = !isHome && !isWorkflows && !isUsers && !isInventory
+  const pageTitle = isHome ? 'Home' : isUsers ? 'Users' : isInventory ? 'Inventory' : isWorkflows ? 'Workflows' : 'Samples'
+  const pageDescription = isHome ? (user.role === 'admin' ? 'Manage workflows and user access.' : 'Track samples and running batches by workflow step.')
+    : isUsers ? 'Create accounts and assign roles.'
     : isInventory ? 'Track reagent lots and instrument calibration.'
       : isWorkflows ? 'Review workflow definitions and step requirements.'
         : user.role === 'lab_user' ? 'Select samples at the same workflow step to create a batch.'
@@ -230,7 +266,9 @@ function Workspace({ user, logout, signingOut, sessionError }: {
       <aside className="sidebar">
         <Brand />
         <nav aria-label="Lab workspace">
-          <div className="nav-label">Sample queues</div>
+          <button type="button" className="nav-item" aria-current={isHome ? 'page' : undefined}
+            disabled={busy} onClick={() => selectView('home')}><House size={17} aria-hidden="true" />Home</button>
+          <div className="nav-label nav-separator">Sample queues</div>
           {queues.map(({ id, label, icon: Icon }) => (
             <button key={id} type="button" className="nav-item" aria-current={view === id ? 'page' : undefined}
               disabled={busy} onClick={() => selectView(id)}>
@@ -254,6 +292,7 @@ function Workspace({ user, logout, signingOut, sessionError }: {
       <main className="main">
         <header className="topbar">
           <span>Workspace <ChevronRight size={13} aria-hidden="true" /> <strong>{pageTitle}</strong></span>
+          <GlobalSearch admin={user.role === 'admin'} disabled={busy || signingOut || loading} onSelect={openResult} />
           <div className="session-controls">
             <span className="role-badge">{roleNames[user.role]}</span>
             <button className="button secondary" type="button" onClick={logout} disabled={signingOut || busy}>
@@ -263,36 +302,51 @@ function Workspace({ user, logout, signingOut, sessionError }: {
         </header>
         <div className="content">
           <div className="page-heading">
-            <div><h1>{pageTitle}</h1>
+            <div><h1>{isHome ? 'Welcome, ' + user.name.split(/\s+/)[0] : pageTitle}</h1>
               <p>{pageDescription}</p>
             </div>
-            {isSamples && canProcess && <button className="button primary" type="button" disabled={loading || busy || !!loadError} onClick={() => {
-              setActionError('')
-              setRegistering(true)
-            }}><Plus size={18} aria-hidden="true" /> New sample</button>}
+            {(isHome || (isSamples && canProcess)) && <div className="sample-actions">
+              {isHome && <button className="button secondary" disabled={loading || loadingBatches || busy}
+                onClick={() => selectView('home')}><RefreshCw size={15} /> Refresh</button>}
+              {canProcess && <>
+                <button className="button secondary" type="button" disabled={loading || busy || !!loadError}
+                  onClick={() => setImporting(true)}><Upload size={16} /> Add multiple samples</button>
+                <button className="button primary" type="button" disabled={loading || busy || !!loadError} onClick={() => {
+                  setActionError('')
+                  setRegistering(true)
+                }}><Plus size={18} aria-hidden="true" /> New sample</button>
+              </>}
+            </div>}
           </div>
 
           {sessionError && <div className="notice error" role="alert">{sessionError}</div>}
-          {(isSamples || isWorkflows) && loadError && <div className="notice error" role="alert">{loadError} <button className="text-button" onClick={() => setRefresh((count) => count + 1)}>Retry</button></div>}
+          {(isHome || isSamples || isWorkflows) && loadError && <div className="notice error" role="alert">{loadError} <button className="text-button" onClick={() => setRefresh((count) => count + 1)}>Retry</button></div>}
           {isSamples && !registering && actionError && <div className="notice error" role="alert">{actionError}</div>}
-          {(isSamples || isWorkflows) && loading && <div className="panel empty" role="status">Loading workspace…</div>}
-          {isUsers && <Users currentUser={user} />}
-          {isInventory && <Inventory canRegister={canProcess} />}
+          {(isHome || isSamples || isWorkflows) && loading && <div className="panel empty" role="status">Loading workspace…</div>}
+          {isUsers && <Users target={target} currentUser={user} />}
+          {isInventory && <Inventory target={target} canRegister={canProcess} />}
           {isWorkflows && !loading && !loadError && (
             <Suspense fallback={<div className="panel empty" role="status">Loading workflows…</div>}>
-              <WorkflowCatalog workflows={workflows} canEdit={user.role === 'admin'}
+              <WorkflowCatalog initialEdit={editWorkflow} target={target} workflows={workflows} canEdit={user.role === 'admin'}
                 onPublished={(workflow) => setWorkflows((items) => [...items, workflow]
                   .sort((a, b) => a.name.localeCompare(b.name) || b.version - a.version))}
                 onAvailabilityChanged={(workflow) => setWorkflows((items) => items.map((item) =>
                   item.code === workflow.code ? { ...item, active: workflow.active } : item))}
-                onRefresh={() => setRefresh((count) => count + 1)} />
+                onRefresh={() => { setEditWorkflow(undefined); setRefresh(count => count + 1) }} />
             </Suspense>
           )}
 
-          {isSamples && batchError && <div className="notice error" role="alert">
+          {(isSamples || (isHome && canProcess)) && batchError && <div className="notice error" role="alert">
             Could not refresh batches. <button className="text-button" disabled={busy} onClick={() => setRefresh(count => count + 1)}>Retry</button>
           </div>}
-          {view === 'all' && !loading && !loadError && <BatchFilters batches={batches} batch={batch}
+          {isHome && !loading && !loadError && (canProcess
+            ? <LabHome workflows={workflows} samples={samples} batches={batchError || loadingBatches ? undefined : batches}
+                unassigned={() => selectView('unassigned')} openStep={key => openBatch(undefined, key)}
+                openSample={id => openResult({ kind: 'sample', id })} />
+            : <AdminHome workflows={workflows} manage={() => selectView('users')} catalog={() => selectView('workflows')}
+                edit={workflow => { selectView('workflows'); setEditWorkflow(workflow) }} />
+          )}
+          {view === 'all' && !loading && !loadError && <BatchFilters target={target} batches={batches} batch={batch}
             workflows={workflows} members={members} step={step} disabled={busy}
             onBatch={openBatch} onStep={value => openBatch(batch, value)}
             onRefresh={() => setRefresh(count => count + 1)} />}
@@ -303,12 +357,13 @@ function Workspace({ user, logout, signingOut, sessionError }: {
                 onSelect={(sample) => {
                   if (busy) return
                   setActionError('')
+                  setTarget(undefined)
                   setSelected(sample.id)
                   if (window.matchMedia('(max-width: 955px)').matches) {
                     document.getElementById('sample-record')?.focus()
                   }
                 }} />
-              <div id="sample-record" tabIndex={-1}>
+              <div id="sample-record" tabIndex={-1} {...target?.('sample', selected)}>
                 {memberships.length > 0 && <div className="panel batch-links">Batches
                   {memberships.map(item => <button type="button" className="text-button" disabled={busy}
                     key={item.id} onClick={() => openBatch(item)}>{item.name}</button>)}
@@ -343,6 +398,14 @@ function Workspace({ user, logout, signingOut, sessionError }: {
           setActionError('')
           setRefresh(count => count + 1)
         }
+      }} />}
+      {importing && <ImportSamples onClose={(created, assign) => {
+        setImporting(false)
+        if (!created.length) return
+        selectView('all')
+        setSamples(items => [...created, ...items])
+        setSelected(created[0].id)
+        if (assign) setBulk(created)
       }} />}
       {registering && <NewSampleDialog busy={busy} error={actionError} onClose={closeRegistration} mutate={mutate} />}
     </div>

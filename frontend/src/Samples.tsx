@@ -13,14 +13,14 @@ export const statuses: Record<Status, string> = {
   failed: 'Failed',
 }
 
-const sampleTypes: Record<SampleType, string> = {
+export const sampleTypes: Record<SampleType, string> = {
   blood: 'Blood',
   tissue: 'Tissue',
   plasma: 'Plasma',
   other: 'Other',
 }
 
-const containers: Record<ContainerType, string> = {
+export const containers: Record<ContainerType, string> = {
   tube: 'Tube',
   '96-well-plate': '96-well plate',
   other: 'Other',

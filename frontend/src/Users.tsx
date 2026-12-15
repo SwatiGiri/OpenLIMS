@@ -1,9 +1,10 @@
+import type { SearchTarget } from './search'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, errorMessage, roleNames } from './api'
 import type { Account, Role } from './api'
 
-export function Users({ currentUser }: { currentUser: Account }) {
+export function Users({ currentUser, target }: { target?: SearchTarget; currentUser: Account }) {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -70,7 +71,7 @@ export function Users({ currentUser }: { currentUser: Account }) {
           <div className="panel-heading"><h2 id="accounts-title">Accounts</h2><span className="count">{accounts.length}</span></div>
           <ul>
             {accounts.map((account) => (
-              <li key={account.id + ':' + account.role}>
+              <li {...target?.('user', account.id)} key={account.id + ':' + account.role}>
                 <div className="account-identity">
                   <strong>{account.name}</strong><small>{account.email}</small>
                 </div>

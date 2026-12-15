@@ -1,3 +1,5 @@
+import type { Kind, SearchPage } from './search'
+
 export type Role = 'lab_user' | 'admin'
 
 export const roleNames: Record<Role, string> = {
@@ -31,6 +33,13 @@ export interface SampleInput {
   sample_type: SampleType
   container_type: ContainerType
   expires_on: string | null
+}
+
+export interface SamplePreview {
+  row: number
+  values: string[]
+  errors: string[]
+  sample: SampleInput | null
 }
 
 export interface Sample extends SampleInput {
@@ -192,6 +201,11 @@ function write<T>(path: string, body: unknown, method: 'POST' | 'PATCH' = 'POST'
 }
 
 export const api = {
+  search: (q: string, kind: Kind | '', offset: number, limit: number, signal: AbortSignal) => {
+    const params = new URLSearchParams({ q, offset: String(offset), limit: String(limit) })
+    if (kind) params.set('kind', kind)
+    return request<SearchPage>('/search?' + params, { signal })
+  },
   me: (signal?: AbortSignal) => request<Account>('/auth/me', { signal }),
   login: (credentials: Credentials) => write<Account>('/auth/login', credentials),
   logout: () => write<void>('/auth/logout', {}),
@@ -228,6 +242,11 @@ export const api = {
     '/instruments/' + id + '/calibration', calibration, 'PATCH',
   ),
   sample: (id: number, signal?: AbortSignal) => request<SampleDetail>('/samples/' + id, { signal }),
+  validateSamples: (rows: string[][]) => write<SamplePreview[]>('/samples/import/validate', rows),
+  previewSamples: (file: File) => request<SamplePreview[]>('/samples/import/preview', {
+    method: 'POST', body: file,
+  }),
+  importSamples: (samples: SampleInput[]) => write<Sample[]>('/samples/import', samples),
   register: (sample: SampleInput) => write<SampleDetail>('/samples', sample),
   assign: (id: number, workflowId: number) => write<SampleDetail>(
     '/samples/' + id + '/workflow', { workflow_id: workflowId },

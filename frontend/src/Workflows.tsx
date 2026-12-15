@@ -1,3 +1,4 @@
+import type { SearchTarget } from './search'
 import { GitBranch, Plus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -7,7 +8,9 @@ import { StatusBadge } from './Samples'
 import { WorkflowAuthoringDialog } from './WorkflowAuthoring'
 import { WorkflowDiagram } from './WorkflowDiagram'
 
-export function WorkflowCatalog({ workflows, canEdit, onPublished, onAvailabilityChanged, onRefresh }: {
+export function WorkflowCatalog({ initialEdit, target, workflows, canEdit, onPublished, onAvailabilityChanged, onRefresh }: {
+  initialEdit?: Workflow
+  target?: SearchTarget
   workflows: Workflow[]
   canEdit: boolean
   onPublished: (workflow: Workflow) => void
@@ -15,7 +18,7 @@ export function WorkflowCatalog({ workflows, canEdit, onPublished, onAvailabilit
   onRefresh: () => void
 }) {
   const [editing, setEditing] = useState<Workflow | null>(null)
-  const [authoring, setAuthoring] = useState<{ base?: Workflow } | null>(null)
+  const [authoring, setAuthoring] = useState<{ base?: Workflow } | null>(canEdit && initialEdit ? { base: initialEdit } : null)
   const [feedback, setFeedback] = useState('')
   const [availabilityError, setAvailabilityError] = useState('')
   const [availabilityPending, setAvailabilityPending] = useState<number | null>(null)
@@ -71,7 +74,7 @@ export function WorkflowCatalog({ workflows, canEdit, onPublished, onAvailabilit
           workflow.steps[id].status === 'in-progress' && workflow.steps[id].next.length > 0,
         )
         return (
-          <section className="panel workflow-card" key={workflow.id}>
+          <section {...target?.('workflow', workflow.id)} className="panel workflow-card" key={workflow.id}>
             <div className="record-heading workflow-heading">
               <div className="record-identity">
                 <span className="record-icon"><GitBranch size={22} aria-hidden="true" /></span>

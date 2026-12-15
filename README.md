@@ -17,6 +17,8 @@ Sign in with either local demo account using the password `openlims-demo-only`.
 - **Lab user** · `lab-user@openlims.example` registers samples, assigns workflows, and moves samples through their steps.
 - **Admin** · `admin@openlims.example` manages accounts and roles from **Users**, publishes workflows, and reviews sample history.
 
+Both roles start on **Home**. Admins can edit the latest version of each workflow and open user management. Lab users see each active workflow and any older or inactive versions with samples. Select a sample ID to open its record or a step’s sample count to see the full list. Each batch counts once overall and once per in-progress step where it has members. Choose **Refresh** to see changes from other users.
+
 To try the sample workflow, sign in as the lab user.
 
 1. Choose **New sample**, enter a unique sample ID such as `OL-1005`, and select a sample type and container.
@@ -25,6 +27,14 @@ To try the sample workflow, sign in as the lab user.
 4. Check **Activity** for the steps, actor, timestamps, notes, and any measurements you entered.
 
 Stop with `Ctrl+C` or `docker compose down`. PostgreSQL data lives in a named volume and survives both. The seed can rerun without overwriting existing records.
+
+## Register multiple samples
+
+As a lab user, choose **Samples → Add multiple samples**. In **Enter in OpenLIMS**, set a shared sample type, container and optional expiration date. Enter a first ID such as `OL-001` and a count, then choose **Add rows** to generate consecutive IDs. Leave the first ID blank to enter IDs individually. You can also paste one ID per line or tab-separated rows in the order ID, type, container, expiration date. Use YYYY-MM-DD for dates.
+
+Edit individual rows as needed. Empty fields inherit the group defaults. Enter a dash to omit a shared expiration date for one sample. Choose **Review samples** and correct any flagged rows before registering. The limit is 1,000 samples per submission. A duplicate or invalid row prevents the entire group from being saved. After registration, choose **Assign workflow** to continue with those samples, or **Done** to leave them unassigned.
+
+**Upload Excel** is optional. Download the template, fill in the yellow cells starting on row 7 and upload the single-sheet `.xlsx` file (up to 2 MB). Keep IDs as text and paste values without formulas. The preview uses the original worksheet row numbers.
 
 ## Bulk actions
 
@@ -41,6 +51,12 @@ Review the eligible and skipped IDs before applying. Any inventory choices and n
 3. Reopen a batch from the **Batch** menu or a member’s sample record. Choose a step count to see its members and use **Bulk actions** to move eligible samples. Refresh to see changes made by other users.
 
 Membership is fixed. A sample can belong to multiple batches, so you can group a subset again at a later step without losing its earlier batch. Admins can view batches.
+
+## Search the workspace
+
+Choose **Search OpenLIMS** in the header or press **⌘ K** on Mac or **Ctrl K** on Windows and Linux. Search across all sample queues, batch names, workflow versions, reagent lots, and instruments. Admins can also find users by name or email.
+
+Use **All types** to narrow results to one record type. Search returns 20 results per page. Combine terms such as `blood review` to match multiple fields. Use **↑** and **↓** to move through matches, **Enter** to open the selected record, and **Esc** to dismiss search. Opening a sample or inventory item clears the destination’s local filter.
 
 ## Author a workflow as an admin
 
@@ -86,6 +102,7 @@ Inventory type matching ignores case. Lot numbers and instrument IDs are unique 
 
 - `frontend/src/App.tsx` loads the sample queues and connects the React views to the API.
 - `backend/app/main.py` exposes the sample and workflow endpoints. `backend/app/auth.py` handles sign-in and role checks, and `backend/app/admin.py` handles account management.
+- `backend/app/search.py` handles authenticated `GET /api/search?q=blood&kind=sample&limit=20&offset=0` requests. The optional `kind` filter accepts `sample`, `batch`, `workflow`, `instrument`, `reagent`, or `user` (admins only). Responses contain `items` and `has_more`. PostgreSQL matches every term as a literal case-insensitive substring and ranks exact field matches ahead of prefixes and other matches. Migration `0007` enables `pg_trgm` and creates GIN indexes. If the migration role cannot install extensions, have the database administrator enable `pg_trgm` before upgrading.
 - `backend/app/inventory.py` exposes reagent lot and instrument registration, availability, and calibration updates.
 - `backend/app/state_machine.py` loads the declarative graph with `python-statemachine`. `backend/app/workflow.py` checks inventory requirements and writes activity. Each run points to a versioned definition, with one run per sample in this milestone. If an earlier screen submits a stale revision, the API responds with a conflict.
 - `backend/app/workflow_authoring.py` generates and validates state machine JSON and publishes new workflow definitions.

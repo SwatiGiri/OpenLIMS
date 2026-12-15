@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
-from . import admin, auth, batches, inventory, workflow_authoring
+from . import admin, auth, batches, inventory, sample_import, search, workflow_authoring
 from .auth import Admin, CurrentUser, LabOperator
 from .db import Database
 from .models import Sample, Workflow, WorkflowRun
@@ -27,8 +27,10 @@ from .workflow import StaleRunError, advance_workflow, assign_workflow
 app = FastAPI(title="OpenLIMS")
 app.include_router(auth.router)
 app.include_router(batches.router)
+app.include_router(sample_import.router)
 app.include_router(admin.router)
 app.include_router(inventory.router)
+app.include_router(search.router)
 app.include_router(workflow_authoring.router)
 
 origins = (
