@@ -33,11 +33,11 @@ app.include_router(inventory.router)
 app.include_router(search.router)
 app.include_router(workflow_authoring.router)
 
-origins = (
-    {os.environ["OPENLIMS_ORIGIN"].rstrip("/")}
-    if os.getenv("OPENLIMS_ORIGIN")
-    else set()
-)
+origins = {
+    os.environ[key].rstrip("/")
+    for key in ("OPENLIMS_ORIGIN", "OPENLIMS_CUSTOM_ORIGIN")
+    if os.getenv(key)
+}
 if auth.DEMO_MODE:
     origins.update(
         f"http://{host}:{port}"

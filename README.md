@@ -120,6 +120,6 @@ OPENLIMS_TEST_URL=http://127.0.0.1:5173 python -m unittest discover -s tests
 
 The local browser origins on ports 5173 and 8000 are enabled when `OPENLIMS_DEMO_MODE=1`. For command-line write requests against the local API, include an `Origin` header matching the address you use.
 
-## Deployment direction
+## AWS staging
 
-The intended first infrastructure-as-code target is one AWS staging environment, if AWS is confirmed. The scratchboard's layout maps to a static Vite build on S3/CloudFront, a FastAPI container on ECS, and RDS PostgreSQL. Run Alembic as a deployment step before starting the new API version. A hosted environment needs HTTPS, its public origin configured in `OPENLIMS_ORIGIN`, and a way to provision the first admin with private credentials. An email worker can be provisioned when notifications are implemented.
+[Deploy OpenLIMS with AWS CDK](infra/README.md). The staging stacks put a private S3 site and an internal load balancer behind one HTTPS CloudFront domain. The API runs on ECS Fargate with encrypted RDS PostgreSQL. The deployment script runs Alembic and initializes the administrator before rolling out the API. Docker Compose remains the local demo environment.
