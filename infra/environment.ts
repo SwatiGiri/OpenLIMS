@@ -23,18 +23,24 @@ import {
   aws_cloudwatch as cw,
 } from "aws-cdk-lib";
 
-export function staging(
+export function environmentStacks(
+  environment: "staging" | "production",
   app: App,
   prefixList: string,
   email: string,
   routerSecret?: string,
   domain?: { zoneId: string; certificateArn: string },
 ) {
-  const base = new Stack(app, "OpenLimsStaging");
-  const web = new Stack(app, "OpenLimsRelease");
+  const production = environment === "production";
+  if (production && !domain) throw Error("Production requires a custom domain");
+  const base = new Stack(app, production ? "OpenLimsProduction" : "OpenLimsStaging", {
+    terminationProtection: production,
+  });
+  const web = new Stack(app, production ? "OpenLimsProductionRelease" : "OpenLimsRelease");
   for (const stack of [base, web])
-    Tags.of(stack).add("Application", "OpenLIMS-staging");
+    Tags.of(stack).add("Application", "OpenLIMS-" + environment);
   const vpc = new ec2.Vpc(base, "Vpc", {
+    ...(production && { ipAddresses: ec2.IpAddresses.cidr("10.1.0.0/16") }),
     maxAzs: 2,
     natGateways: 1,
     subnetConfiguration: [
@@ -45,7 +51,7 @@ export function staging(
   });
   const cluster = new ecs.Cluster(base, "Cluster", {
     vpc,
-    clusterName: "openlims-staging",
+    clusterName: "openlims-" + environment,
   });
   const tasks = new ec2.SecurityGroup(base, "Tasks", { vpc });
   const db = new rds.DatabaseInstance(base, "Postgres", {
@@ -60,7 +66,7 @@ export function staging(
     publiclyAccessible: false,
     storageEncrypted: true,
     allocatedStorage: 20,
-    backupRetention: Duration.days(1),
+    backupRetention: Duration.days(production ? 7 : 1),
     deletionProtection: true,
     removalPolicy: RemovalPolicy.SNAPSHOT,
     multiAz: false,
@@ -94,12 +100,13 @@ export function staging(
     deregistrationDelay: Duration.seconds(30),
   });
   listener.addTargetGroups("Forward", { targetGroups: [target] });
-  const hostname = "staging.openlims.dev";
+  const label = production ? "app" : "staging";
+  const hostname = label + ".openlims.dev";
   const distribution = new cf.Distribution(base, "CloudFront", {
     ...(domain && {
       domainNames: [hostname],
       certificate: acm.Certificate.fromCertificateArn(
-        base, "StagingCertificate", domain.certificateArn,
+        base, production ? "ProductionCertificate" : "StagingCertificate", domain.certificateArn,
       ),
       minimumProtocolVersion: cf.SecurityPolicyProtocol.TLS_V1_2_2021,
     }),
@@ -131,11 +138,11 @@ export function staging(
     });
     const record = {
       zone,
-      recordName: "staging",
+      recordName: label,
       target: route53.RecordTarget.fromAlias(new targets.CloudFrontTarget(distribution)),
     };
-    new route53.ARecord(base, "StagingIPv4", record);
-    new route53.AaaaRecord(base, "StagingIPv6", record);
+    new route53.ARecord(base, production ? "ProductionIPv4" : "StagingIPv4", record);
+    new route53.AaaaRecord(base, production ? "ProductionIPv6" : "StagingIPv6", record);
   }
   const logGroup = new logs.LogGroup(base, "Logs", {
     retention: logs.RetentionDays.TWO_WEEKS,
@@ -158,7 +165,7 @@ export function staging(
     OPENLIMS_DEMO_MODE: "0",
   };
   const migration = new ecs.FargateTaskDefinition(base, "Migration", {
-    family: "openlims-staging-migration",
+    family: "openlims-" + environment + "-migration",
     cpu: 512,
     memoryLimitMiB: 1024,
   });
@@ -170,7 +177,7 @@ export function staging(
       "-ec",
       "alembic upgrade head && python -m app.initialize_staging && python -m app.seed",
     ],
-    environment: { ...database, DB_USER: "openlims_owner", ADMIN_EMAIL: email },
+    environment: { ...database, DB_USER: "openlims_owner", ADMIN_EMAIL: email, DEPLOY_ENV: environment },
     secrets: {
       DB_PASSWORD: ecs.Secret.fromSecretsManager(db.secret!, "password"),
       APP_PASSWORD: ecs.Secret.fromSecretsManager(password),
@@ -206,8 +213,8 @@ export function staging(
     environment: {
       ...database,
       DB_USER: "openlims_app",
-      OPENLIMS_ORIGIN: cloudFrontUrl,
-      ...(domain && { OPENLIMS_CUSTOM_ORIGIN: url }),
+      OPENLIMS_ORIGIN: production ? url : cloudFrontUrl,
+      ...(domain && !production && { OPENLIMS_CUSTOM_ORIGIN: url }),
     },
     secrets,
   });

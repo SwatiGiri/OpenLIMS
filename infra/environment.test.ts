@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { App, aws_cloudfront as cf } from "aws-cdk-lib";
 import { Template, Match } from "aws-cdk-lib/assertions";
-import { staging } from "./staging.js";
+import { environmentStacks } from "./environment.js";
 
-const stacks = staging(new App(), "pl-123abc", "owner@example.org");
+const stacks = environmentStacks("staging", new App(), "pl-123abc", "owner@example.org");
 const base = Template.fromStack(stacks.base);
 const release = Template.fromStack(stacks.web);
 
@@ -85,7 +85,7 @@ test("migration and API share an image but use separate credentials", () => {
 test("the optional staging hostname uses the existing zone and permits both origins", () => {
   base.resourceCountIs("AWS::Route53::RecordSet", 0);
   const certificateArn = "arn:aws:acm:us-east-1:123456789012:certificate/12345678-1234-1234-1234-123456789012";
-  const custom = staging(new App(), "pl-123abc", "owner@example.org", undefined, {
+  const custom = environmentStacks("staging", new App(), "pl-123abc", "owner@example.org", undefined, {
     zoneId: "ZEXAMPLE",
     certificateArn,
   });
@@ -111,4 +111,35 @@ test("the optional staging hostname uses the existing zone and permits both orig
       ]),
     })]),
   });
+});
+
+test("production isolates resources and requires its own domain", () => {
+  assert.throws(() => environmentStacks("production", new App(), "pl-123abc", "owner@example.org"));
+  const stacks = environmentStacks("production", new App(), "pl-123abc", "owner@example.org", undefined, {
+    zoneId: "ZEXAMPLE",
+    certificateArn: "arn:aws:acm:us-east-1:123456789012:certificate/12345678-1234-1234-1234-123456789012",
+  });
+  assert.equal(stacks.base.stackName, "OpenLimsProduction");
+  assert.equal(stacks.web.stackName, "OpenLimsProductionRelease");
+  const prod = Template.fromStack(stacks.base);
+  prod.hasResourceProperties("AWS::RDS::DBInstance", {
+    BackupRetentionPeriod: 7, DeletionProtection: true, StorageEncrypted: true, PubliclyAccessible: false,
+  });
+  prod.hasResourceProperties("AWS::ECS::Cluster", { ClusterName: "openlims-production" });
+  prod.hasResourceProperties("AWS::ECS::TaskDefinition", { Family: "openlims-production-migration" });
+  prod.hasResourceProperties("AWS::CloudFront::Distribution", {
+    DistributionConfig: { Aliases: ["app.openlims.dev"] },
+  });
+  for (const Type of ["A", "AAAA"])
+    prod.hasResourceProperties("AWS::Route53::RecordSet", { Type, Name: "app.openlims.dev." });
+  const api = Template.fromStack(stacks.web);
+  api.hasResourceProperties("AWS::ECS::TaskDefinition", {
+    ContainerDefinitions: Match.arrayWith([Match.objectLike({
+      Environment: Match.arrayWith([
+        { Name: "OPENLIMS_DEMO_MODE", Value: "0" },
+        { Name: "OPENLIMS_ORIGIN", Value: "https://app.openlims.dev" },
+      ]),
+    })]),
+  });
+  assert.doesNotMatch(JSON.stringify(api.toJSON()), /OpenLimsStaging|staging.openlims.dev|ADMIN_PASSWORD/);
 });

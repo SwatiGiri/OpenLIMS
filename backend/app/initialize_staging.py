@@ -1,4 +1,4 @@
-"""Run after Alembic in the staging migration task only."""
+"""Run after Alembic in the migration task only."""
 
 import os
 
@@ -54,7 +54,7 @@ def initialize() -> None:
         ):
             session.add(
                 LabUser(
-                    name="Staging administrator",
+                    name=os.getenv("DEPLOY_ENV", "staging").capitalize() + " administrator",
                     email=email,
                     role=UserRole.ADMIN,
                     password_hash=password_hasher.hash(os.environ["ADMIN_PASSWORD"]),
