@@ -120,6 +120,6 @@ OPENLIMS_TEST_URL=http://127.0.0.1:5173 python -m unittest discover -s tests
 
 The local browser origins on ports 5173 and 8000 are enabled when `OPENLIMS_DEMO_MODE=1`. For command-line write requests against the local API, include an `Origin` header matching the address you use.
 
-## AWS staging
+## AWS deployments
 
-[Deploy OpenLIMS with AWS CDK](infra/README.md). The staging stacks put a private S3 site and an internal load balancer behind one HTTPS CloudFront domain. The API runs on ECS Fargate with encrypted RDS PostgreSQL. The deployment script runs Alembic and initializes the administrator before rolling out the API. Docker Compose remains the local demo environment.
+Use [Deploy OpenLIMS](https://github.com/SwatiGiri/OpenLIMS/actions/workflows/deploy.yml) on main to manually release [staging](https://staging.openlims.dev) or [production](https://app.openlims.dev). Pushes and pull requests run checks only. See the [CDK setup and operations guide](infra/README.md) for configuration, administrator access and recovery. Docker Compose remains the local demo environment.

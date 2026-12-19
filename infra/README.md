@@ -1,55 +1,61 @@
-# OpenLIMS AWS staging
+# OpenLIMS on AWS
 
-Use a dedicated staging account and synthetic data. This deployment creates billable resources including a NAT gateway, an internal ALB, one Fargate task and a single-AZ RDS instance. Stopping the task alone does not stop those charges. Choose a region supporting CloudFront VPC origins and RDS PostgreSQL 18 on db.t4g.micro.
+## Deploy from GitHub
 
-The public endpoint uses the default CloudFront HTTPS hostname and certificate. CloudFront serves the Vite build from a private S3 bucket and routes uncached `/api/*` requests, including cookies, query strings and Origin, to the internal ALB over HTTP inside the VPC. The API uses the distribution URL for write-origin checks. Tasks have outbound access through one NAT gateway. RDS uses isolated subnets, encryption, one day of automatic backups and deletion protection. Database connections require TLS. The optional staging hostname uses the existing Route 53 zone. No production environment is provisioned.
+1. Open [Deploy OpenLIMS](https://github.com/SwatiGiri/OpenLIMS/actions/workflows/deploy.yml) and choose **Run workflow**.
+2. Select **main** and choose **staging** or **production**. The default is staging.
+3. Check the target and select **Run workflow**. Follow the verification and release jobs, then open the environment URL.
 
-## Optional staging domain
+| Target | URL | Infrastructure | API and site | Database backups |
+| --- | --- | --- | --- | --- |
+| staging | https://staging.openlims.dev | OpenLimsStaging | OpenLimsRelease | 1 day |
+| production | https://app.openlims.dev | OpenLimsProduction | OpenLimsProductionRelease | 7 days |
 
-For an existing distribution, open **CloudFront → Domains and certificate → Add domain**, enter `staging.openlims.dev`, and choose **Create new certificate**. With the public zone in Route 53, CloudFront can request and validate the certificate automatically. This worked for the Ohio project when direct ACM requests in Virginia returned a KMS authorization error. Wait for ACM to show **Issued**, then let CDK apply the alias and DNS records instead of saving the distribution manually.
+Pushes and pull requests only run checks. A manual release verifies the selected revision again, then uses the matching GitHub environment. Deployments to the same environment are serialized. To promote a tested build, check that main still points to the staging run's commit before running production. Each run builds from source.
 
-After DNS validation, set STAGING_CERTIFICATE_ARN to an issued ACM certificate for `staging.openlims.dev` in us-east-1. Set STAGING_ZONE_ID to the existing public `openlims.dev` hosted zone ID without the /hostedzone/ prefix. Supply both values on every deployment, including as GitHub Actions variables. Omitting both removes the alias and records. Keep the certificate validation CNAME for renewal. CDK manages the staging A and AAAA aliases and accepts writes from both HTTPS hostnames. The root domain remains separate.
+Each environment has its own VPC, NAT gateway, internal load balancer, CloudFront distribution, private S3 bucket, Fargate service, secrets and encrypted single-AZ PostgreSQL database. Both run in the same Ohio account and share a Route 53 zone, CDK bootstrap and IAM administration. Each environment incurs charges even when idle. A single API task and single-AZ database limit availability. The database has deletion protection. Production also has stack termination protection on its infrastructure stack.
 
-## First deployment from a workstation
+CloudFront serves the Vite build and forwards uncached API requests through a VPC origin to the internal ALB over HTTP. The production API accepts browser writes from https://app.openlims.dev. Staging also accepts its original CloudFront origin. Demo mode is disabled. Use synthetic data in staging.
 
-Install Node 24 with npm, AWS CLI v2, Docker with linux/amd64 support, jq and curl. Authenticate using a short-lived AWS profile with permission to bootstrap CDK and provision the stacks. Set these values for the intended account. The region below is an example.
+## First sign-in
+
+In the target infrastructure stack, open **Outputs → AdminSecret**. Retrieve that secret's value in AWS Secrets Manager and use the email configured for that environment. Each environment generates a separate password. The migration task creates an administrator only when none exists. Rerunning it leaves existing passwords unchanged. The seed step installs the sample intake workflow without demo accounts or samples.
+
+## Operator setup
+
+Install Node 24 with npm, AWS CLI v2, Docker with linux/amd64 support, jq and curl. Authenticate with short-lived operator credentials. Verify the account and region. Bootstrap CDK once per account and region.
 
 ```bash
-export AWS_PROFILE=your-staging-profile
-export AWS_ACCOUNT_ID=123456789012 AWS_REGION=us-east-2
-export ADMIN_EMAIL=your-admin@example.org
-aws sts get-caller-identity
-(cd frontend && npm ci && npm run build)
+export AWS_REGION=us-east-2
+export AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 cd infra
 npm ci
-npm run check && npm test
-# Once per account and region, after checking the account above
 npx cdk bootstrap "aws://$AWS_ACCOUNT_ID/$AWS_REGION" --app 'node --import tsx github.ts'
-./deploy.sh
-```
-
-Use the script for releases. Deploying both stacks together bypasses the migration gate. The script verifies the account, looks up the regional CloudFront prefix list, synthesizes once and shows the diff. CDK publishes the API image to its bootstrap ECR repository. OpenLimsStaging creates the network, database, distribution and migration task definition. The script waits for that task to exit successfully before deploying OpenLimsRelease, which starts the new service revision, publishes the frontend and invalidates CloudFront. It checks the public health endpoint and homepage.
-
-In CloudFormation, open **OpenLimsStaging → Outputs**. Open **Url** and use ADMIN_EMAIL and the password from the **AdminSecret** ARN in Secrets Manager. Restrict access to that secret. Re-running the task leaves existing admins and passwords unchanged. There are no demo accounts. The initializer adds the sample intake definition without example samples. Create a lab user in **Users**.
-
-OpenRouter is optional. To enable assisted drafting, set OPENROUTER_SECRET_ARN to the full ARN of an existing same-region Secrets Manager secret containing the raw key, using the default Secrets Manager encryption key. Never put the key in CDK context or repository variables. Changing a secret value requires restarting tasks. Database password rotation also requires coordinating the PostgreSQL role password with its secret.
-
-## GitHub Actions
-
-The workflow runs verification on pull requests and pushes to main. To enable deployment, bootstrap the account as above, then from infra run the following once with operator credentials. If the account already has GitHub's IAM OIDC provider, set GITHUB_PROVIDER_ARN to its ARN first.
-
-```bash
 npx cdk deploy OpenLimsGitHub --app 'node --import tsx github.ts' --output cdk.out/github
 ```
 
-The role trusts this repository's immutable GitHub subject on main. It can assume the default CDK bootstrap roles, which can have administrative deployment privileges. Protect main and workflow changes. For a fork, update github.ts using the repository's actual OIDC subject before provisioning.
+If another stack already manages GitHub's IAM OIDC provider, set GITHUB_PROVIDER_ARN before the initial setup. The trust policy in github.ts uses this repository's immutable GitHub subject, the environment, main branch and deployment workflow. Adapt it for forks. Restrict each GitHub environment to the main branch only. Both roles can assume the same CDK deployment roles with administrative CloudFormation privileges. Restrict write access to main and review changes to workflow and deployment code. Separate accounts are needed for independent administrative boundaries.
 
-Set GitHub Actions repository variables AWS_ACCOUNT_ID, AWS_REGION, STAGING_ROLE_ARN (the DeployRoleArn output), STAGING_ADMIN_EMAIL and optionally OPENROUTER_SECRET_ARN. Run **OpenLIMS staging** manually from main. Set AUTO_DEPLOY_STAGING to `true` only when every verified main push should deploy. No static AWS keys are needed. Avoid concurrent manual and automated releases.
+For each hostname request a DNS-validated public ACM certificate in us-east-1 and create the validation CNAME in the existing openlims.dev zone. Keep the record for renewal. The CloudFront console's **Add domain → Create new certificate** flow can also provision it. Wait for issuance. CDK manages the distribution alias and A and AAAA records.
+
+Configure each GitHub environment under **Settings → Environments**.
+
+| Setting | Value |
+| --- | --- |
+| Variable AWS_REGION | us-east-2 |
+| Secret DEPLOY_ROLE_ARN | StagingRoleArn or ProductionRoleArn output of OpenLimsGitHub |
+| Secret AWS_ACCOUNT_ID | Target account number |
+| Secret ADMIN_EMAIL | Initial administrator email |
+| Secret ZONE_ID | Public zone ID without the /hostedzone/ prefix |
+| Secret CERTIFICATE_ARN | Issued us-east-1 certificate covering this target |
+| Optional secret OPENROUTER_SECRET_ARN | ARN of a same-region Secrets Manager secret containing the raw API key |
+
+No long-lived AWS keys are required. For a workstation release, export the same settings except DEPLOY_ROLE_ARN, set DEPLOY_ENV to staging or production, authenticate with AWS_PROFILE, build frontend/dist with npm ci and npm run build in frontend, then run infra/deploy.sh. Avoid concurrent releases from workstations and Actions.
 
 ## Verification and recovery
 
-After the frontend build and npm install, check synthesis offline from infra with `CLOUDFRONT_PREFIX_LIST=pl-123abc ADMIN_EMAIL=staging@example.org npm run cdk -- synth --quiet`. These are test inputs only.
+Run npm run check and npm test in infra after building the frontend. The deploy script publishes the container image, updates infrastructure, runs Alembic and the initializer, and requires a successful migration before updating the service and publishing the site. It checks the public API and homepage. Deploying both stacks directly skips this migration gate.
 
-If migration fails, inspect the task's stopped reason and the migration stream in the LogGroup output. Correct the cause before retrying. The service circuit breaker can roll back a failed ECS deployment, but schema changes persist. Keep migrations compatible with the previous API and review database recovery before destructive changes. CloudWatch records unhealthy targets without sending notifications.
+For failures, check CloudFormation events and the migration task's stopped reason and logs in the LogGroup output. The ECS circuit breaker can roll back a service update but database migrations persist. Keep schema changes compatible with the previous API and review backup restoration before destructive changes. CloudWatch records unhealthy targets without sending notifications. Secret rotation requires updating dependent tasks and coordinating PostgreSQL credentials.
 
-For teardown, disable automated deployment, preserve any required backups, and delete OpenLimsRelease first. Review removal of RDS deletion protection before deleting OpenLimsStaging. The database snapshot, retained S3 bucket, logs, secrets and CDK bootstrap assets may continue to incur charges. Review them separately. Remove OpenLimsGitHub when access is no longer needed.
+Before teardown, preserve backups and remove the release stack first. Review termination and database deletion protection before deleting infrastructure. Retained snapshots, site assets, logs, secrets and bootstrap resources may keep incurring charges.
