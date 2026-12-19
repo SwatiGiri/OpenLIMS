@@ -16,7 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: openlims-deploy-${{ inputs.target }}
+  # Both targets publish identical image tags to one immutable CDK registry.
+  group: openlims-deploy
   cancel-in-progress: false
 
 jobs:

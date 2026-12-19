@@ -11,7 +11,7 @@
 | staging | https://staging.openlims.dev | OpenLimsStaging | OpenLimsRelease | 1 day |
 | production | https://app.openlims.dev | OpenLimsProduction | OpenLimsProductionRelease | 7 days |
 
-Pushes and pull requests only run checks. A manual release verifies the selected revision again, then uses the matching GitHub environment. Deployments to the same environment are serialized. To promote a tested build, check that main still points to the staging run's commit before running production. Each run builds from source.
+Pushes and pull requests only run checks. A manual release verifies the selected revision again, then uses the matching GitHub environment. Deployments are serialized across environments because both publish to one immutable CDK image registry. Wait for the previous run to finish before dispatching another. To promote a tested build, check that main still points to the staging run's commit before running production. Each run builds from source.
 
 Each environment has its own VPC, NAT gateway, internal load balancer, CloudFront distribution, private S3 bucket, Fargate service, secrets and encrypted single-AZ PostgreSQL database. Both run in the same Ohio account and share a Route 53 zone, CDK bootstrap and IAM administration. Each environment incurs charges even when idle. A single API task and single-AZ database limit availability. The database has deletion protection. Production also has stack termination protection on its infrastructure stack.
 
