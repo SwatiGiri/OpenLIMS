@@ -1,51 +1,80 @@
-import { ArrowRight, FlaskConical } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
+import { useForm } from '@tanstack/react-form'
 import { useState } from 'react'
-import type { FormEvent } from 'react'
-import { api, errorMessage } from './api'
-import type { Account } from './api'
+import { api, errorMessage, type Account } from './api'
+import { Input } from './system/ui/input'
+import { Button } from './system/ui/button'
+import { Card, CardContent } from './system/ui/card'
 
-export function Brand() {
+import { Brand } from './Brand'
+export function SignIn({
+  onSignedIn,
+}: {
+  onSignedIn: (user: Account) => void
+}) {
+  const [error, report] = useState('')
+  const form = useForm({
+    defaultValues: { email: '', password: '' },
+    onSubmit: async ({ value }) => {
+      report('')
+      try {
+        onSignedIn(await api.login({ ...value, email: value.email.trim() }))
+      } catch (e) {
+        report(errorMessage(e))
+      }
+    },
+  })
   return (
-    <div className="brand">
-      <span className="brand-symbol"><FlaskConical size={23} strokeWidth={1.8} aria-hidden="true" /></span>
-      <span>Open<span className="brand-lims">LIMS</span></span>
-    </div>
-  )
-}
-
-export function SignIn({ onSignedIn }: { onSignedIn: (user: Account) => void }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    setBusy(true)
-    setError('')
-    try {
-      onSignedIn(await api.login({
-        email: String(data.get('email')),
-        password: String(data.get('password')),
-      }))
-    } catch (error) {
-      setError(errorMessage(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <main className="sign-in">
-      <div className="sign-in-card panel">
-        <Brand />
-        <form className="account-form" onSubmit={submit}>
-          <h1>Sign in</h1>
-          {error && <div className="notice error" role="alert">{error}</div>}
-          <label>Email<input type="email" name="email" autoComplete="username" required maxLength={254} /></label>
-          <label>Password<input type="password" name="password" autoComplete="current-password" required maxLength={128} /></label>
-          <button className="button primary" disabled={busy} type="submit">{busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={15} aria-hidden="true" /></button>
-        </form>
-      </div>
+    <main className="grid min-h-dvh place-items-center bg-muted/70 p-4">
+      <Card className="w-full max-w-[392px] py-8 shadow-sm">
+        <CardContent className="px-8">
+          <Brand />
+          <h1 className="mt-8 mb-6 text-[24px] font-semibold tracking-tight">
+            Sign in
+          </h1>
+          <form
+            className="space-y-5"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void form.handleSubmit()
+            }}
+          >
+            {error && (
+              <p role="alert" className="text-destructive">
+                {error}
+              </p>
+            )}
+            {(['email', 'password'] as const).map((name) => (
+              <form.Field key={name} name={name}>
+                {(field) => (
+                  <label className="block font-medium">
+                    {name === 'email' ? 'Email' : 'Password'}
+                    <Input
+                      name={name}
+                      autoComplete={
+                        name === 'password' ? 'current-password' : 'username'
+                      }
+                      type={name}
+                      required
+                      className="mt-2 h-10 font-normal"
+                      value={field.state.value}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      maxLength={name === 'email' ? 254 : 128}
+                    />
+                  </label>
+                )}
+              </form.Field>
+            ))}
+            <form.Subscribe selector={(state) => state.isSubmitting}>
+              {(busy) => (
+                <Button className="w-full h-10" disabled={busy}>
+                  {busy ? 'Signing in…' : 'Sign in'} <ArrowRight />
+                </Button>
+              )}
+            </form.Subscribe>
+          </form>
+        </CardContent>
+      </Card>
     </main>
   )
 }

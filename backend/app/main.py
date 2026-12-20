@@ -1,4 +1,5 @@
 import os
+from datetime import datetime
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -6,12 +7,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, contains_eager, selectinload
 
-from . import admin, auth, batches, inventory, sample_import, search, workflow_authoring
+from . import (
+    admin,
+    auth,
+    batches,
+    inventory,
+    reporting,
+    sample_import,
+    search,
+    workflow_authoring,
+)
 from .auth import Admin, CurrentUser, LabOperator
 from .db import Database
-from .models import Sample, Workflow, WorkflowRun
+from .models import Sample, Workflow, WorkflowEvent, WorkflowRun
 from .schemas import (
     SampleCreate,
     SampleDetail,
@@ -31,6 +41,7 @@ app.include_router(sample_import.router)
 app.include_router(admin.router)
 app.include_router(inventory.router)
 app.include_router(search.router)
+app.include_router(reporting.router)
 app.include_router(workflow_authoring.router)
 
 origins = {
@@ -84,7 +95,7 @@ def health(session: Database) -> dict[str, str]:
     return {"status": "ok"}
 
 
-def sample_view(sample: Sample) -> SampleView:
+def sample_view(sample: Sample, last_event_at: datetime | None = None) -> SampleView:
     step = sample.run.workflow.step_details[sample.run.current_step] if sample.run else None
     return SampleView(
         id=sample.id,
@@ -92,6 +103,7 @@ def sample_view(sample: Sample) -> SampleView:
         sample_type=sample.sample_type,
         container_type=sample.container_type,
         received_at=sample.received_at,
+        completed_at=last_event_at if step and step["status"] == "completed" else None,
         expires_on=sample.expires_on,
         status=step["status"] if step else "unassigned",
         current_step_label=step["label"] if step else None,
@@ -102,7 +114,9 @@ def sample_view(sample: Sample) -> SampleView:
 
 def sample_detail(sample: Sample) -> SampleDetail:
     return SampleDetail(
-        **sample_view(sample).model_dump(),
+        **sample_view(
+            sample, sample.run.events[-1].occurred_at if sample.run and sample.run.events else None
+        ).model_dump(),
         received_by=sample.received_by,
         run=sample.run,
     )
@@ -177,11 +191,17 @@ def publish_workflow_requirements(
 @app.get("/api/samples")
 def list_samples(session: Database, _user: CurrentUser) -> list[SampleView]:
     query = (
-        select(Sample)
-        .options(selectinload(Sample.run))
+        select(Sample, WorkflowEvent.occurred_at)
+        .outerjoin(Sample.run)
+        .outerjoin(
+            WorkflowEvent,
+            (WorkflowEvent.run_id == WorkflowRun.id)
+            & (WorkflowEvent.revision == WorkflowRun.revision),
+        )
+        .options(contains_eager(Sample.run))
         .order_by(Sample.received_at.desc(), Sample.id.desc())
     )
-    return [sample_view(sample) for sample in session.scalars(query)]
+    return [sample_view(sample, when) for sample, when in session.execute(query)]
 
 
 @app.post("/api/samples", status_code=201)

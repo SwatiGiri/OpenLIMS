@@ -1,217 +1,404 @@
+import { formatInventoryDate } from './inventoryDate'
+import { Plus, ArrowDown, ArrowUp } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { useForm } from '@tanstack/react-form'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigationGuard } from './navigationGuard'
+import { Link } from '@tanstack/react-router'
+import { api, errorMessage, type Instrument, type ReagentLot } from './api'
+import { Input } from './system/ui/input'
+import { Button } from './system/ui/button'
+import { Badge } from './system/ui/badge'
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogFooter,
+  DialogDescription,
+} from './system/ui/dialog'
 import type { SearchTarget } from './search'
-import { FlaskConical, Microscope, Plus, Search, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
-import { api, errorMessage } from './api'
-import type { Instrument, ReagentLot } from './api'
 
-type InventoryEdit = { kind: 'reagent' | 'instrument' } | { kind: 'calibration'; instrument: Instrument }
-
-const inventoryDateFormat = new Intl.DateTimeFormat('en-US', {
-  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
-})
-
-export function formatInventoryDate(date: string) {
-  return inventoryDateFormat.format(new Date(date + 'T00:00:00Z'))
+type Kind = 'instrument' | 'reagent'
+type Item = Instrument | ReagentLot
+function expiry(item: Item) {
+  return 'instrument_id' in item ? item.calibration_expires_on : item.expires_on
 }
 
-function InventoryStatus({ active, inactiveLabel }: { active: boolean; inactiveLabel: string }) {
-  return <span className={'status ' + (active ? 'status-completed' : 'status-failed')}>
-    <span />{active ? 'Active' : inactiveLabel}
-  </span>
-}
-
-export function Inventory({ canRegister, target }: { target?: SearchTarget; canRegister: boolean }) {
-  const [reagents, setReagents] = useState<ReagentLot[]>([])
-  const [instruments, setInstruments] = useState<Instrument[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
-  const [feedback, setFeedback] = useState('')
-  const [search, setSearch] = useState('')
-  const [edit, setEdit] = useState<InventoryEdit | null>(null)
-  const [refresh, setRefresh] = useState(0)
-
+export function Inventory({
+  kind,
+  canRegister,
+  target,
+  recordId,
+}: {
+  kind: Kind
+  target?: SearchTarget
+  canRegister: boolean
+  recordId?: string
+}) {
+  const equipment = kind === 'instrument'
+  const {
+    data = [],
+    error,
+    isPending,
+    refetch,
+  } = useQuery<Item[]>({
+    queryKey: ['inventory', kind],
+    queryFn: ({ signal }) =>
+      equipment ? api.instruments(signal) : api.reagents(signal),
+    staleTime: 0,
+  })
+  const [edit, start] = useState<Instrument | 'new' | null>(null)
+  const [feedback, report] = useState('')
+  const [search, find] = useState('')
+  const [status, filter] = useState('')
+  const [ascending, sort] = useState(true)
   useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
-    setLoadError('')
-    Promise.all([api.reagents(controller.signal), api.instruments(controller.signal)])
-      .then(([lots, equipment]) => {
-        if (controller.signal.aborted) return
-        setReagents(lots)
-        setInstruments(equipment)
-      })
-      .catch((error) => { if (!controller.signal.aborted) setLoadError(errorMessage(error)) })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
-  }, [refresh])
-
-  useEffect(() => {
-    if (target) setSearch('')
-  }, [target])
-
-  function startEdit(next: InventoryEdit) {
-    setFeedback('')
-    setEdit(next)
-  }
-
-  if (loading) return <div className="panel empty" role="status">Loading inventory…</div>
-  if (loadError) return <div className="notice error" role="alert">{loadError}
-    <button className="text-button" type="button" onClick={() => setRefresh((count) => count + 1)}>Retry</button>
-  </div>
-
-  const query = search.trim().toLowerCase()
-  const matches = (...values: string[]) => values.some((value) => value.toLowerCase().includes(query))
-  const visibleReagents = reagents.filter((lot) => matches(lot.name, lot.reagent_type, lot.lot_number))
-  const visibleInstruments = instruments.filter((instrument) => matches(instrument.instrument_id, instrument.instrument_type))
-
+    find('')
+    filter('')
+  }, [recordId])
+  const rows = data
+    .filter((item) => {
+      const text =
+        'instrument_id' in item
+          ? [item.instrument_id, item.instrument_type]
+          : [item.name, item.reagent_type, item.lot_number]
+      return (
+        (!status || item.active === (status === 'active')) &&
+        text.some((v) => v.toLowerCase().includes(search.trim().toLowerCase()))
+      )
+    })
+    .sort((a, b) => expiry(a).localeCompare(expiry(b)) * (ascending ? 1 : -1))
+  const inactive = equipment ? 'Inactive' : 'Expired'
+  const Sort = ascending ? ArrowDown : ArrowUp
   return (
     <>
-      {feedback && <p className="notice success" role="status">{feedback}</p>}
-      <label className="search inventory-search">
-        <Search size={16} aria-hidden="true" />
-        <input type="search" aria-label="Search inventory" placeholder="Search by name, lot, ID, or type"
-          value={search} onChange={(event) => setSearch(event.target.value)} />
-      </label>
-      <div className="workspace inventory-workspace">
-        <section className="panel" aria-labelledby="reagent-lots-title">
-          <div className="panel-heading inventory-heading">
-            <FlaskConical size={18} aria-hidden="true" />
-            <h2 id="reagent-lots-title">Reagent lots</h2>
-            <span className="count">{visibleReagents.length}</span>
-            {canRegister && <button className="button secondary" type="button" onClick={() => startEdit({ kind: 'reagent' })}>
-              <Plus size={15} aria-hidden="true" /> Register lot
-            </button>}
-          </div>
-          {visibleReagents.length ? <ul className="inventory-list">
-            {visibleReagents.map((lot) => <li {...target?.('reagent', lot.id)} key={lot.id}>
-              <div className="inventory-identity">
-                <strong>{lot.name}</strong>
-                <small>{lot.reagent_type} · Lot {lot.lot_number}</small>
-                <small>Expires <time dateTime={lot.expires_on}>{formatInventoryDate(lot.expires_on)}</time></small>
-              </div>
-              <InventoryStatus active={lot.active} inactiveLabel="Expired" />
-            </li>)}
-          </ul> : <p className="empty">{query ? 'No matching reagent lots' : 'No reagent lots registered'}</p>}
-        </section>
-        <section className="panel" aria-labelledby="instruments-title">
-          <div className="panel-heading inventory-heading">
-            <Microscope size={18} aria-hidden="true" />
-            <h2 id="instruments-title">Instruments</h2>
-            <span className="count">{visibleInstruments.length}</span>
-            {canRegister && <button className="button secondary" type="button" onClick={() => startEdit({ kind: 'instrument' })}>
-              <Plus size={15} aria-hidden="true" /> Register instrument
-            </button>}
-          </div>
-          {visibleInstruments.length ? <ul className="inventory-list">
-            {visibleInstruments.map((instrument) => <li {...target?.('instrument', instrument.id)} key={instrument.id}>
-              <div className="inventory-identity">
-                <strong>{instrument.instrument_id}</strong>
-                <small>{instrument.instrument_type}</small>
-                <small>Calibrated <time dateTime={instrument.calibrated_on}>{formatInventoryDate(instrument.calibrated_on)}</time>
-                  {' · Valid through '}<time dateTime={instrument.calibration_expires_on}>{formatInventoryDate(instrument.calibration_expires_on)}</time>
-                </small>
-              </div>
-              <div className="inventory-actions">
-                <InventoryStatus active={instrument.active} inactiveLabel="Inactive" />
-                {canRegister && <button className="button secondary" type="button" onClick={() => startEdit({ kind: 'calibration', instrument })}
-                  aria-label={'Update calibration for ' + instrument.instrument_id}>Update calibration</button>}
-              </div>
-            </li>)}
-          </ul> : <p className="empty">{query ? 'No matching instruments' : 'No instruments registered'}</p>}
-        </section>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {equipment ? 'Instruments' : 'Reagent lots'}
+        </h1>
+        {canRegister && (
+          <Button onClick={() => start('new')}>
+            <Plus />
+            {equipment ? 'Register instrument' : 'Register lot'}
+          </Button>
+        )}
       </div>
-      {edit && <InventoryDialog edit={edit} onClose={() => setEdit(null)} onSaved={(message) => {
-        setEdit(null)
-        setFeedback(message)
-        setSearch('')
-        setRefresh((count) => count + 1)
-      }} reagentTypes={[...new Set(reagents.map((lot) => lot.reagent_type))]}
-      instrumentTypes={[...new Set(instruments.map((instrument) => instrument.instrument_type))]} />}
+      {feedback && (
+        <p className="text-emerald-700" role="status">
+          {feedback}
+        </p>
+      )}
+      {error && (
+        <p role="alert">
+          {errorMessage(error)}{' '}
+          <Button variant="link" onClick={() => refetch()}>
+            Retry
+          </Button>
+        </p>
+      )}
+      {!isPending &&
+        !error &&
+        recordId &&
+        !data.some((r) => r.id === Number(recordId)) && (
+          <p role="alert">Inventory record not found.</p>
+        )}
+      <section className="rounded-xl border shadow-xs">
+        <div className="flex items-center flex-wrap gap-3 p-4">
+          <Input
+            className="sm:max-w-xs"
+            type="search"
+            aria-label="Search inventory"
+            placeholder={
+              equipment
+                ? 'Search ID or instrument type'
+                : 'Search name, lot number or type'
+            }
+            value={search}
+            onChange={(e) => find(e.target.value)}
+          />
+          <select
+            className="text-[13px] rounded-md px-3 h-9 border bg-background"
+            aria-label="Inventory status"
+            value={status}
+            onChange={(e) => filter(e.target.value)}
+          >
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">{inactive}</option>
+          </select>
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+            {rows.length} of {data.length}
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-[13px] whitespace-nowrap">
+            <thead className="bg-muted/60 text-muted-foreground border-y [&_th]:font-medium [&_th]:px-4 [&_th]:h-10">
+              <tr>
+                <th>{equipment ? 'Instrument ID' : 'Reagent'}</th>
+                <th>Type</th>
+                <th>{equipment ? 'Last calibrated' : 'Lot number'}</th>
+                <th aria-sort={ascending ? 'ascending' : 'descending'}>
+                  <button
+                    className="flex items-center gap-2 hover:text-foreground"
+                    onClick={() => sort(!ascending)}
+                  >
+                    {equipment ? 'Valid through' : 'Expires'}
+                    <Sort className="size-3.5" />
+                  </button>
+                </th>
+                <th>Status</th>
+                {canRegister && equipment && <th aria-label="Actions" />}
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {rows.map((item) => {
+                const instrument = 'instrument_id' in item
+                return (
+                  <tr
+                    key={item.id}
+                    {...target?.(kind, item.id)}
+                    className="hover:bg-muted/40 data-[search-target]:bg-blue-50 [&_td]:px-4 [&_td]:h-14"
+                  >
+                    <td className="font-medium hover:underline">
+                      {instrument ? (
+                        <Link
+                          to="/inventory/instruments/$instrumentId"
+                          params={{ instrumentId: String(item.id) }}
+                        >
+                          {item.instrument_id}
+                        </Link>
+                      ) : (
+                        <Link
+                          to="/inventory/reagents/$lotId"
+                          params={{ lotId: String(item.id) }}
+                        >
+                          {item.name}
+                        </Link>
+                      )}
+                    </td>
+                    <td>
+                      {instrument ? item.instrument_type : item.reagent_type}
+                    </td>
+                    <td>
+                      {instrument
+                        ? formatInventoryDate(item.calibrated_on)
+                        : item.lot_number}
+                    </td>
+                    <td>{formatInventoryDate(expiry(item))}</td>
+                    <td>
+                      <Badge
+                        variant={
+                          item.active ? 'success-light' : 'destructive-light'
+                        }
+                      >
+                        {item.active ? 'Active' : inactive}
+                      </Badge>
+                    </td>
+                    {canRegister && instrument && (
+                      <td className="text-right">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => start(item)}
+                          aria-label={
+                            'Update calibration for ' + item.instrument_id
+                          }
+                        >
+                          Update calibration
+                        </Button>
+                      </td>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!rows.length && (
+          <p className="py-10 text-center text-muted-foreground" role="status">
+            {isPending
+              ? 'Loading inventory…'
+              : error
+                ? 'Inventory unavailable'
+                : data.length
+                  ? 'No matching records'
+                  : 'No records registered'}
+          </p>
+        )}
+      </section>
+      {edit && (
+        <InventoryDialog
+          kind={kind}
+          instrument={edit === 'new' ? undefined : edit}
+          types={[
+            ...new Set(
+              data.map((i) =>
+                'instrument_type' in i ? i.instrument_type : i.reagent_type,
+              ),
+            ),
+          ]}
+          close={() => start(null)}
+          saved={(message) => {
+            start(null)
+            report(message)
+            find('')
+            filter('')
+            void refetch()
+          }}
+        />
+      )}
     </>
   )
 }
 
-function InventoryDialog({ edit, onClose, onSaved, reagentTypes, instrumentTypes }: {
-  edit: InventoryEdit
-  onClose: () => void
-  onSaved: (message: string) => void
-  reagentTypes: string[]
-  instrumentTypes: string[]
+function InventoryDialog({
+  kind,
+  instrument,
+  types,
+  close,
+  saved,
+}: {
+  kind: Kind
+  instrument?: Instrument
+  types: string[]
+  close: () => void
+  saved: (message: string) => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  const instrument = edit.kind === 'calibration' ? edit.instrument : null
-  const action = edit.kind === 'reagent' ? 'Register reagent lot' : instrument ? 'Update calibration' : 'Register instrument'
-
-  useEffect(() => { dialog.current?.showModal() }, [])
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    const field = (key: string) => String(data.get(key) ?? '')
-    setSaving(true)
-    setError('')
-    try {
-      if (edit.kind === 'reagent') {
-        const lot = await api.registerReagent({
-          name: field('name'), reagent_type: field('type'), lot_number: field('identifier'), expires_on: field('expires_on'),
-        })
-        onSaved('Registered reagent lot ' + lot.lot_number + '.')
-      } else {
-        const dates = { calibrated_on: field('calibrated_on'), calibration_expires_on: field('calibration_expires_on') }
-        if (instrument) {
-          const updated = await api.updateCalibration(instrument.id, dates)
-          onSaved('Updated calibration for ' + updated.instrument_id + '.')
+  const reagent = kind === 'reagent'
+  const action = reagent
+    ? 'Register reagent lot'
+    : instrument
+      ? 'Update calibration'
+      : 'Register instrument'
+  const [error, report] = useState('')
+  const form = useForm({
+    defaultValues: {
+      name: '',
+      type: '',
+      identifier: '',
+      date: instrument?.calibrated_on ?? '',
+      end: instrument?.calibration_expires_on ?? '',
+    },
+    onSubmit: async ({ value }) => {
+      report('')
+      try {
+        if (reagent) {
+          const lot = await api.registerReagent({
+            name: value.name,
+            reagent_type: value.type,
+            lot_number: value.identifier,
+            expires_on: value.end,
+          })
+          saved('Registered reagent lot ' + lot.lot_number + '.')
         } else {
-          const registered = await api.registerInstrument({ ...dates, instrument_id: field('identifier'), instrument_type: field('type') })
-          onSaved('Registered instrument ' + registered.instrument_id + '.')
+          const dates = {
+            calibrated_on: value.date,
+            calibration_expires_on: value.end,
+          }
+          const result = instrument
+            ? await api.updateCalibration(instrument.id, dates)
+            : await api.registerInstrument({
+                ...dates,
+                instrument_type: value.type,
+                instrument_id: value.identifier,
+              })
+          saved(
+            (instrument
+              ? 'Updated calibration for '
+              : 'Registered instrument ') +
+              result.instrument_id +
+              '.',
+          )
         }
+      } catch (e) {
+        report(errorMessage(e))
       }
-    } catch (error) {
-      setError(errorMessage(error))
-    } finally {
-      setSaving(false)
-    }
+    },
+  })
+  useNavigationGuard(() => form.state.isSubmitting)
+  function field(name: keyof typeof form.state.values, title: string) {
+    const date = name === 'date' || name === 'end'
+    return (
+      <form.Field name={name}>
+        {(f) => (
+          <label className="block font-medium">
+            {title}
+            <Input
+              className="mt-1.5 font-normal"
+              type={date ? 'date' : 'text'}
+              name={name}
+              required
+              maxLength={name === 'identifier' ? 80 : 100}
+              list={name === 'type' ? 'types' : undefined}
+              value={f.state.value}
+              onChange={(e) => f.handleChange(e.target.value)}
+            />
+          </label>
+        )}
+      </form.Field>
+    )
   }
-
   return (
-    <dialog ref={dialog} aria-labelledby="inventory-dialog-title" onCancel={(event) => {
-      event.preventDefault()
-      if (!saving) onClose()
-    }}>
-      <form className="new-sample-form" onSubmit={submit}>
-        <div className="dialog-heading">
-          <div><h2 id="inventory-dialog-title">{action}</h2>
-            {instrument && <p>{instrument.instrument_id} · {instrument.instrument_type}</p>}
-          </div>
-          <button className="icon-button" type="button" aria-label="Close" disabled={saving} onClick={onClose}><X size={21} /></button>
-        </div>
-        {error && <div className="notice error" role="alert">{error}</div>}
-        {edit.kind === 'reagent' && <label>Reagent name<input autoFocus name="name" maxLength={100} required /></label>}
-        {!instrument && <>
-          <label>{edit.kind === 'reagent' ? 'Reagent type' : 'Instrument type'}
-            <input name="type" list="inventory-types" maxLength={100} required />
-            <datalist id="inventory-types">
-              {(edit.kind === 'reagent' ? reagentTypes : instrumentTypes).map((type) => <option key={type} value={type} />)}
-            </datalist>
-          </label>
-          <label>{edit.kind === 'reagent' ? 'Lot number' : 'Instrument ID'}
-            <input autoFocus={edit.kind === 'instrument'} name="identifier" maxLength={80} required />
-          </label>
-        </>}
-        {edit.kind === 'reagent'
-          ? <label>Expiration date<input name="expires_on" type="date" required /></label>
-          : <div className="form-grid">
-            <label>Calibration date<input autoFocus={!!instrument} name="calibrated_on" type="date" defaultValue={instrument?.calibrated_on} required /></label>
-            <label>Valid through<input name="calibration_expires_on" type="date" defaultValue={instrument?.calibration_expires_on} required /></label>
-          </div>}
-        <div className="dialog-actions">
-          <button className="button secondary" type="button" disabled={saving} onClick={onClose}>Cancel</button>
-          <button className="button primary" type="submit" disabled={saving}>{saving ? 'Saving…' : action}</button>
-        </div>
-      </form>
-    </dialog>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !form.state.isSubmitting) close()
+      }}
+    >
+      <DialogContent className="sm:max-w-md p-6 max-h-[90dvh] overflow-auto">
+        <DialogTitle>{action}</DialogTitle>
+        <DialogDescription>
+          {instrument
+            ? instrument.instrument_id + ' · ' + instrument.instrument_type
+            : reagent
+              ? 'Record the lot number and expiration date.'
+              : 'Record the equipment ID and its calibration period.'}
+        </DialogDescription>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void form.handleSubmit()
+          }}
+        >
+          {error && (
+            <p role="alert" className="text-destructive">
+              {error}
+            </p>
+          )}
+          {reagent && field('name', 'Reagent name')}
+          {!instrument && (
+            <>
+              {field('type', reagent ? 'Reagent type' : 'Instrument type')}
+              <datalist id="types">
+                {types.map((t) => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
+              {field('identifier', reagent ? 'Lot number' : 'Instrument ID')}
+            </>
+          )}
+          {!reagent && field('date', 'Calibration date')}
+          {field('end', reagent ? 'Expiration date' : 'Valid through')}
+          <form.Subscribe selector={(s) => s.isSubmitting}>
+            {(saving) => (
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={close}
+                  disabled={saving}
+                >
+                  Cancel
+                </Button>
+                <Button disabled={saving} type="submit">
+                  {saving ? 'Saving…' : action}
+                </Button>
+              </DialogFooter>
+            )}
+          </form.Subscribe>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

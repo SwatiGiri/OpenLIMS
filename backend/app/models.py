@@ -22,12 +22,13 @@ class Base(DeclarativeBase):
 class UserRole(StrEnum):
     LAB_USER = "lab_user"
     ADMIN = "admin"
+    MANAGER = "manager"
 
 
 class LabUser(Base):
     __tablename__ = "lab_users"
     __table_args__ = (
-        CheckConstraint("role IN ('lab_user', 'admin')", name="valid_user_role"),
+        CheckConstraint("role IN ('lab_user', 'admin', 'manager')", name="valid_user_role"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

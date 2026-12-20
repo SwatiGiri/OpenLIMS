@@ -7,14 +7,14 @@ from pydantic import TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .auth import DEMO_ADMIN_EMAIL, DEMO_LAB_EMAIL, Email, password_hasher
+from .auth import DEMO_EMAILS, Email, password_hasher
 from .db import engine
 from .models import LabUser, UserRole
 
 
 def initialize() -> None:
     email = TypeAdapter(Email).validate_python(os.environ["ADMIN_EMAIL"]).lower()
-    if email in (DEMO_ADMIN_EMAIL, DEMO_LAB_EMAIL):
+    if email in DEMO_EMAILS:
         raise ValueError("Choose a non-demo administrator address")
     with Session(engine) as session, session.begin():
         # Only the migration task has DDL privileges. Do not log the role password.

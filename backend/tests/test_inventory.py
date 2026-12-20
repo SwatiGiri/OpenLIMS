@@ -244,6 +244,8 @@ class InventoryTests(unittest.TestCase):
         result = self.request("POST", transition, selected)
         self.request("POST", transition, selected, status=409)
         event = result["run"]["events"][-1]
+        self.assertEqual(event["instrument_id"], instrument["id"])
+        self.assertEqual(event["reagent_lot_id"], lot["id"])
         self.assertEqual(event["reagent_lot"]["lot_number"], lot["lot_number"])
         self.assertEqual(
             event["instrument"]["instrument_id"], instrument["instrument_id"]

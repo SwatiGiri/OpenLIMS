@@ -1,9 +1,10 @@
 import { graphlib, layout } from '@dagrejs/dagre'
-import { Background, BaseEdge, Controls, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react'
+import { Background, BaseEdge, Controls, Handle, MarkerType, Position, ReactFlow, useReactFlow } from '@xyflow/react'
 import type { Edge, EdgeProps, Node, NodeProps, XYPosition } from '@xyflow/react'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import type { Workflow } from './api'
 import '@xyflow/react/dist/style.css'
+import './WorkflowDiagram.css'
 
 type DiagramStep = Pick<Workflow['steps'][string], 'label' | 'status' | 'next'>
 type DiagramDefinition = { initial_step: string; steps: Record<string, DiagramStep> }
@@ -21,8 +22,8 @@ function WorkflowState({ data }: NodeProps<StateNode>) {
       <Handle type="target" position={Position.Left} className="statechart-handle" />
       <strong>{data.label}</strong>
       {data.initial && <span>Start</span>}
-      {data.status === 'completed' && <span>Completed</span>}
-      {data.status === 'failed' && <span>Failed</span>}
+      {data.status === 'completed' && data.label.trim().toLowerCase() !== 'completed' && <span>Completed</span>}
+      {data.status === 'failed' && data.label.trim().toLowerCase() !== 'failed' && <span>Failed</span>}
       <Handle type="source" position={Position.Right} className="statechart-handle" />
     </div>
   )
@@ -91,6 +92,33 @@ function layoutDiagram({ initial_step, steps }: DiagramDefinition) {
   return { nodes, edges, layoutKey }
 }
 
+// React Flow fits only on mount. Keep the graph visible when the sidebar
+// collapses or a tablet rotates, while respecting manual zoom otherwise.
+function FitOnResize() {
+  const { fitView } = useReactFlow()
+  const anchor = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const container = anchor.current?.closest('.statechart-canvas')
+    if (!container) return
+    let width = container.clientWidth
+    let height = container.clientHeight
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      if (container.clientWidth === width && container.clientHeight === height) return
+      width = container.clientWidth
+      height = container.clientHeight
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => void fitView(fitOptions))
+    })
+    observer.observe(container)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [fitView])
+  return <span hidden ref={anchor} />
+}
+
 export function WorkflowDiagram({ definition, activeStep }: { definition: DiagramDefinition; activeStep?: string }) {
   const { initial_step, steps } = definition
   const { nodes, edges, layoutKey } = useMemo(() => layoutDiagram({ initial_step, steps }), [initial_step, steps])
@@ -108,7 +136,8 @@ export function WorkflowDiagram({ definition, activeStep }: { definition: Diagra
         nodesDraggable={false} nodesConnectable={false} elementsSelectable={false}
         zoomOnScroll={false} preventScrolling={false} attributionPosition="bottom-left"
       >
-        <Background color="#d8cfe6" gap={18} size={1.2} />
+        <FitOnResize />
+        <Background color="#c6cfde" gap={18} size={1.2} />
         <Controls position="bottom-right" orientation="horizontal" showInteractive={false} fitViewOptions={fitOptions} />
       </ReactFlow>
     </div>

@@ -129,6 +129,7 @@ class SampleView(BaseModel):
     sample_type: SampleType
     container_type: ContainerType
     received_at: datetime
+    completed_at: datetime | None = None
     expires_on: date | None
     status: Status
     current_step_label: str | None
@@ -147,6 +148,8 @@ class EventView(BaseModel):
     note: str | None
     volume_ul: float | None
     concentration_ng_ul: float | None
+    reagent_lot_id: int | None
+    instrument_id: int | None
     reagent_lot: ReagentLotReference | None
     instrument: InstrumentReference | None
     instrument_calibrated_on: date | None

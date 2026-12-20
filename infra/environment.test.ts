@@ -143,3 +143,21 @@ test("production isolates resources and requires its own domain", () => {
   });
   assert.doesNotMatch(JSON.stringify(api.toJSON()), /OpenLimsStaging|staging.openlims.dev|ADMIN_PASSWORD/);
 });
+
+test("workspace deep links load the SPA without rewriting API or asset paths", () => {
+  base.hasResourceProperties("AWS::CloudFront::Distribution", {
+    DistributionConfig: {
+      DefaultCacheBehavior: {
+        FunctionAssociations: [{ EventType: "viewer-request", FunctionARN: Match.anyValue() }],
+      },
+    },
+  });
+  const [routeFunction] = Object.values(base.findResources("AWS::CloudFront::Function"));
+  const handler = new Function("event", routeFunction.Properties.FunctionCode + "\nreturn handler(event);");
+  for (const uri of ["/workflows/3/edit", "/batches/5/samples/7", "/login", "/inventory/reagents/12"]) {
+    assert.equal(handler({ request: { uri } }).uri, "/index.html");
+  }
+  for (const uri of ["/api/samples", "/assets/index.js", "/samples/file.csv", "/mark.svg"]) {
+    assert.equal(handler({ request: { uri } }).uri, uri);
+  }
+});

@@ -1,0 +1,66 @@
+@import 'tailwindcss' source(none);
+@source "./";
+@import 'tw-animate-css';
+@font-face {
+  font-family: Inter;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2');
+  font-weight: 100 900;
+}
+@theme {
+  --font-sans: Inter, sans-serif;
+  --color-background: #fff;
+  --color-foreground: #191b21;
+  --color-card: #fff;
+  --color-card-foreground: #191b21;
+  --color-popover: #fff;
+  --color-popover-foreground: #191b21;
+  --color-muted: #f5f6f8;
+  --color-muted-foreground: #656b78;
+  --color-border: #e5e7eb;
+  --color-input: #dfe1e6;
+  --color-ring: #2364e8;
+  --color-primary: #255edb;
+  --color-primary-foreground: #fff;
+  --color-secondary: #f1f3f6;
+  --color-secondary-foreground: #363a43;
+  --color-accent: #f1f3f6;
+  --color-accent-foreground: #191b21;
+  --color-success: #059669;
+  --color-success-foreground: #06734e;
+  --color-info: #3274ea;
+  --color-info-foreground: #225acb;
+  --color-warning: #ea930f;
+  --color-warning-foreground: #995608;
+  --color-destructive: #df3949;
+  --color-destructive-foreground: #b52237;
+}
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground text-sm antialiased;
+    letter-spacing: -0.012em;
+  }
+  button:not(:disabled),
+  [role='menuitem'],
+  select {
+    cursor: pointer;
+  }
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+  svg.lucide {
+    flex-shrink: 0;
+    stroke-width: 1.75;
+  }
+}
+/* Radix data attributes used by the Nova registry. */
+@custom-variant data-horizontal (&[data-orientation="horizontal"]);
+@custom-variant data-vertical (&[data-orientation="vertical"]);
+@custom-variant data-active (&[data-state="active"]);
+@custom-variant data-checked (&[data-state="checked"]);
+@custom-variant data-open (&[data-state="open"]);
+@custom-variant data-closed (&[data-state="closed"]);

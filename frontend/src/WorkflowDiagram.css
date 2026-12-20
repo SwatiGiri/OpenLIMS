@@ -1,0 +1,16 @@
+.statechart-canvas {
+  background: #f8fafc;
+  --xy-edge-stroke: #8290a4;
+}
+.statechart-node {
+  color: #1c273b;
+  border-color: #bdc7d7;
+}
+.statechart-node.statechart-start {
+  background: #eff6ff;
+  border-color: #83a9f8;
+  color: #204da8;
+}
+.statechart-node.statechart-current {
+  outline-color: var(--color-primary);
+}

@@ -12,12 +12,21 @@ docker compose up --build
 
 Open [the workspace](http://localhost:5173) or [the interactive API docs](http://localhost:8000/docs). Compose starts PostgreSQL, applies Alembic migrations, and seeds one workflow and four synthetic samples before starting the API. Both application ports bind to loopback. The demo is intended for synthetic data on a local machine.
 
-Sign in with either local demo account using the password `openlims-demo-only`.
+Sign in with a local demo account using the password `openlims-demo-only`.
 
 - **Lab user** · `lab-user@openlims.example` registers samples, assigns workflows, and moves samples through their steps.
+- **Lab manager** · `manager@openlims.example` reviews performance, workload and sample activity with read-only access.
 - **Admin** · `admin@openlims.example` manages accounts and roles from **Users**, publishes workflows, and reviews sample history.
 
-Both roles start on **Home**. Admins can edit the latest version of each workflow and open user management. Lab users see each active workflow and any older or inactive versions with samples. Select a sample ID to open its record or a step’s sample count to see the full list. Each batch counts once overall and once per in-progress step where it has members. Choose **Refresh** to see changes from other users.
+Lab users start on **Worklist**. Managers start on **Lab performance**, and administrators start on **System overview**. Each installation represents one laboratory. The audit log covers sample receipt and workflow events. Performance periods use UTC days, including today.
+
+## Workspace links
+
+- [Worklist](http://localhost:5173/samples) supports filtering, sorting, grouping, export and selection. Opening a sample keeps the queue in view. The URL records the selected sample, queue, structured filters, sorting, grouping and page. Free-text searches and checkbox selections stay local.
+- [Batches](http://localhost:5173/batches) opens the batch index. A member record has a link like `/batches/1/samples/2`. **Traceability** links individual events to instrument and lot records while retaining the calibration dates recorded for that event.
+- [Workflows](http://localhost:5173/workflows) opens the catalog. Choose **View diagram** to inspect a particular version. Admins can [create a workflow](http://localhost:5173/workflows/new), edit the latest version or configure step requirements from its diagram.
+- [Overview](http://localhost:5173/overview) and the [sample audit log](http://localhost:5173/audit-log) let managers and admins drill into sample activity. Admins manage [users](http://localhost:5173/users).
+- Sign-in returns you to the requested record if your role allows it. Other static hosts must rewrite workspace routes to `/index.html` and preserve `/api/*` and asset URLs. The included CloudFront configuration does this.
 
 To try the sample workflow, sign in as the lab user.
 
@@ -30,7 +39,7 @@ Stop with `Ctrl+C` or `docker compose down`. PostgreSQL data lives in a named vo
 
 ## Register multiple samples
 
-As a lab user, choose **Samples → Add multiple samples**. In **Enter in OpenLIMS**, set a shared sample type, container and optional expiration date. Enter a first ID such as `OL-001` and a count, then choose **Add rows** to generate consecutive IDs. Leave the first ID blank to enter IDs individually. You can also paste one ID per line or tab-separated rows in the order ID, type, container, expiration date. Use YYYY-MM-DD for dates.
+As a lab user, choose **Worklist → Add multiple samples**. In **Enter in OpenLIMS**, set a shared sample type, container and optional expiration date. Enter a first ID such as `OL-001` and a count, then choose **Add rows** to generate consecutive IDs. Leave the first ID blank to enter IDs individually. You can also paste one ID per line or tab-separated rows in the order ID, type, container, expiration date. Use YYYY-MM-DD for dates.
 
 Edit individual rows as needed. Empty fields inherit the group defaults. Enter a dash to omit a shared expiration date for one sample. Choose **Review samples** and correct any flagged rows before registering. The limit is 1,000 samples per submission. A duplicate or invalid row prevents the entire group from being saved. After registration, choose **Assign workflow** to continue with those samples, or **Done** to leave them unassigned.
 
@@ -46,9 +55,9 @@ Review the eligible and skipped IDs before applying. Any inventory choices and n
 
 ## Track samples in batches
 
-1. As a lab user, open **All samples** and filter by **Current workflow step**. Select at least two samples at the same workflow version and step.
+1. As a lab user, open **Worklist** and choose a step under **All steps**. Select at least two samples at the same workflow version and step.
 2. Choose **Create batch**, review the IDs, and enter a unique name. The batch records its creator, creation time, workflow version, and starting step. Creating it does not move samples.
-3. Reopen a batch from the **Batch** menu or a member’s sample record. Choose a step count to see its members and use **Bulk actions** to move eligible samples. Refresh to see changes made by other users.
+3. Reopen a batch from **Batches** or a member’s sample record. Choose a step count to see its members and use **Bulk actions** to move eligible samples. Refresh to see changes made by other users.
 
 Membership is fixed. A sample can belong to multiple batches, so you can group a subset again at a later step without losing its earlier batch. Admins can view batches.
 
@@ -91,16 +100,17 @@ The default is [`openai/gpt-4.1-mini`](https://openrouter.ai/openai/gpt-4.1-mini
 
 ## Register inventory and use it in a workflow
 
-1. As a lab user, open **Inventory**. Register each reagent lot with the reagent name, type, unique lot number, and expiration date. Use the same reagent name and type for additional lots.
-2. Register each instrument with its unique ID, type, calibration date, and the date its calibration is valid through. Use **Update calibration** to record a new calibration for the same instrument.
-3. As an admin, open **Workflows**, select **Edit requirements** on the current version, and enter the reagent or instrument type for each step that uses one. Publish the new version. The assignment menu offers the latest version of each workflow, and assigned samples keep their original version.
+1. As a lab user, open **Resources → Reagent lots**. Register each reagent lot with the reagent name, type, unique lot number, and expiration date. Use the same reagent name and type for additional lots.
+2. In **Instruments**, register each instrument with its unique ID, type, calibration date, and the date its calibration is valid through. Use **Update calibration** to record a new calibration for the same instrument.
+3. As an admin, open **Workflows → View diagram**, select **Edit requirements** on the current version, and enter the reagent or instrument type for each step that uses one. Publish the new version. The assignment menu offers the latest version of each workflow, and assigned samples keep their original version.
 4. As a lab user, assign the updated workflow to an unassigned sample. When moving the sample out of a step with requirements, select a matching active lot or instrument. If you mark the step as failed, you can provide a reason even when inventory is unavailable. **Activity** records the selections and the instrument’s calibration validity at the time.
 
 Inventory type matching ignores case. Lot numbers and instrument IDs are unique across the workspace within their own categories and are saved in uppercase. A lot remains active through its expiration date, and an instrument remains active through its calibration valid-through date. Set `OPENLIMS_LAB_TIMEZONE` to the lab’s IANA time zone, such as `America/Los_Angeles`, to use its local calendar date. The default is UTC.
 
 ## Where to start in the code
 
-- `frontend/src/App.tsx` loads the sample queues and connects the React views to the API.
+- `frontend/src/routes.tsx` defines TanStack Router paths and search parameters. `App.tsx` scopes TanStack Query caches to each session and role. ReUI components live in `frontend/src/system/ui`. The worklist uses TanStack Table and the main forms use TanStack Form.
+- `backend/app/reporting.py` serves the sample audit log. Migration `0008` adds the manager role. Apply `alembic upgrade head` before starting an updated API.
 - `backend/app/main.py` exposes the sample and workflow endpoints. `backend/app/auth.py` handles sign-in and role checks, and `backend/app/admin.py` handles account management.
 - `backend/app/search.py` handles authenticated `GET /api/search?q=blood&kind=sample&limit=20&offset=0` requests. The optional `kind` filter accepts `sample`, `batch`, `workflow`, `instrument`, `reagent`, or `user` (admins only). Responses contain `items` and `has_more`. PostgreSQL matches every term as a literal case-insensitive substring and ranks exact field matches ahead of prefixes and other matches. Migration `0007` enables `pg_trgm` and creates GIN indexes. If the migration role cannot install extensions, have the database administrator enable `pg_trgm` before upgrading.
 - `backend/app/inventory.py` exposes reagent lot and instrument registration, availability, and calibration updates.
@@ -109,6 +119,10 @@ Inventory type matching ignores case. Lot numbers and instrument IDs are unique 
 - `backend/migrations/` contains the database migration. `backend/app/seed.py` defines the example workflow and synthetic records.
 
 To develop with PostgreSQL already running, install `backend/requirements.txt` in a Python 3.12 virtual environment. From `backend/`, set `DATABASE_URL` to a `postgresql+psycopg://` URL and `OPENLIMS_DEMO_MODE=1`, then run `alembic upgrade head`, `python -m app.seed --examples`, and `uvicorn app.main:app --reload`. From `frontend/`, run `npm ci` and `npm run dev` using Node 24. Vite proxies `/api` to port 8000. Use `npm run build` for the TypeScript check and static build.
+
+## Verify the workspace
+
+From `frontend/`, run `node --test tests/*.mjs` with Node 24. To include the three browser tests, start a fresh local demo, run `npx playwright install chromium`, then run `OPENLIMS_TEST_URL=http://127.0.0.1:5173 node --test tests/*.mjs`. To use an installed Chrome instead, set `OPENLIMS_BROWSER_CHANNEL=chrome`. The browser tests use demo logins and do not publish or save records.
 
 ## Verify permissions, inventory, and workflow authoring
 

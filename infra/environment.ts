@@ -113,6 +113,20 @@ export function environmentStacks(
     defaultRootObject: "index.html",
     defaultBehavior: {
       origin: origins.S3BucketOrigin.withOriginAccessControl(bucket),
+      functionAssociations: [{
+        eventType: cf.FunctionEventType.VIEWER_REQUEST,
+        function: new cf.Function(base, "WorkspaceRoutes", {
+          code: cf.FunctionCode.fromInline(`function handler(event) {
+            var request = event.request;
+            var section = request.uri.split('/')[1];
+            var pages = ['login','overview','audit-log','samples','batches','workflows','users','inventory'];
+            if (pages.indexOf(section) !== -1 && request.uri.indexOf('.') === -1) {
+              request.uri = '/index.html';
+            }
+            return request;
+          }`),
+        }),
+      }],
       viewerProtocolPolicy: cf.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
     },
     additionalBehaviors: {

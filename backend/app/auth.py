@@ -17,6 +17,8 @@ from .schemas import UserView
 DEMO_MODE = os.getenv("OPENLIMS_DEMO_MODE") == "1"
 DEMO_LAB_EMAIL = "lab-user@openlims.example"
 DEMO_ADMIN_EMAIL = "admin@openlims.example"
+DEMO_MANAGER_EMAIL = "manager@openlims.example"
+DEMO_EMAILS = {DEMO_LAB_EMAIL, DEMO_ADMIN_EMAIL, DEMO_MANAGER_EMAIL}
 SESSION_COOKIE = "openlims_session"
 SESSION_LIFETIME = timedelta(hours=12)
 PASSWORD_MIN_LENGTH = 12
@@ -52,7 +54,7 @@ def token_digest(token: str) -> str:
 
 
 def may_sign_in(user: LabUser) -> bool:
-    return DEMO_MODE or user.email not in {DEMO_LAB_EMAIL, DEMO_ADMIN_EMAIL}
+    return DEMO_MODE or user.email not in DEMO_EMAILS
 
 
 def current_user(session: Database, token: SessionCookie = None) -> LabUser:

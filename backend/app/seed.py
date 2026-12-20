@@ -5,7 +5,13 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from .auth import DEMO_ADMIN_EMAIL, DEMO_LAB_EMAIL, DEMO_MODE, password_hasher
+from .auth import (
+    DEMO_ADMIN_EMAIL,
+    DEMO_LAB_EMAIL,
+    DEMO_MANAGER_EMAIL,
+    DEMO_MODE,
+    password_hasher,
+)
 from .db import engine
 from .models import LabUser, Sample, UserRole, Workflow
 from .schemas import Transition
@@ -110,6 +116,7 @@ def seed_demo_accounts(session: Session) -> LabUser:
     for name, email, role in (
         ("Demo Lab User", DEMO_LAB_EMAIL, UserRole.LAB_USER),
         ("Demo Admin", DEMO_ADMIN_EMAIL, UserRole.ADMIN),
+        ("Demo Manager", DEMO_MANAGER_EMAIL, UserRole.MANAGER),
     ):
         account = session.scalar(
             select(LabUser).where(LabUser.email == email).with_for_update()

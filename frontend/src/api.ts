@@ -1,10 +1,11 @@
 import type { Kind, SearchPage } from './search'
 
-export type Role = 'lab_user' | 'admin'
+export type Role = 'lab_user' | 'admin' | 'manager'
 
 export const roleNames: Record<Role, string> = {
   lab_user: 'Lab user',
-  admin: 'Admin',
+  admin: 'System admin',
+  manager: 'Lab manager',
 }
 
 export interface Account {
@@ -45,6 +46,7 @@ export interface SamplePreview {
 export interface Sample extends SampleInput {
   id: number
   received_at: string
+  completed_at: string | null
   workflow_id: number | null
   current_step: string | null
   current_step_label: string | null
@@ -140,6 +142,8 @@ interface WorkflowEvent {
   note: string | null
   volume_ul: number | null
   concentration_ng_ul: number | null
+  reagent_lot_id: number | null
+  instrument_id: number | null
   reagent_lot: ReagentInput | null
   instrument: InstrumentIdentity | null
   instrument_calibrated_on: string | null
@@ -174,7 +178,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
+export async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, options)
   if (response.status === 204) return undefined as T
   if (response.ok) return response.json()
