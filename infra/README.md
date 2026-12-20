@@ -59,3 +59,20 @@ Run npm run check and npm test in infra after building the frontend. The deploy 
 For failures, check CloudFormation events and the migration task's stopped reason and logs in the LogGroup output. The ECS circuit breaker can roll back a service update but database migrations persist. Keep schema changes compatible with the previous API and review backup restoration before destructive changes. CloudWatch records unhealthy targets without sending notifications. Secret rotation requires updating dependent tasks and coordinating PostgreSQL credentials.
 
 Before teardown, preserve backups and remove the release stack first. Review termination and database deletion protection before deleting infrastructure. Retained snapshots, site assets, logs, secrets and bootstrap resources may keep incurring charges.
+
+## Public homepage
+
+The standalone `OpenLimsHomepage` stack owns only the apex website and its supporting resources. It creates a private bucket, a CloudFront distribution, and apex A and AAAA aliases after publication. The existing hosted zone and DNS-validated ACM certificate for `openlims.dev` in us-east-1 are inputs. Keep the certificate validation CNAME for renewal. The application and staging release stacks are separate.
+
+Use authenticated operator credentials for the bootstrapped region. Set `ZONE_ID` to the public openlims.dev zone ID and `HOMEPAGE_CERTIFICATE_ARN` to the apex certificate ARN. From the repository root run
+
+```sh
+(cd frontend && npm ci && npm run build:site)
+cd infra
+npm ci
+npm run check
+npm run cdk -- diff OpenLimsHomepage --app 'node --import tsx site.ts'
+npm run cdk -- deploy OpenLimsHomepage --app 'node --import tsx site.ts'
+```
+
+Check the gallery at https://openlims.dev and confirm that Open app leads to https://app.openlims.dev. The public site has no API origin or application database access.

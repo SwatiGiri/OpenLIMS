@@ -12,3 +12,4 @@ dist/
 cdk.out/
 cdk.context.json
 /frontend/design-dist/
+/frontend/site-dist/

@@ -137,3 +137,11 @@ The local browser origins on ports 5173 and 8000 are enabled when `OPENLIMS_DEMO
 ## AWS deployments
 
 Use [Deploy OpenLIMS](https://github.com/SwatiGiri/OpenLIMS/actions/workflows/deploy.yml) on main to manually release [staging](https://staging.openlims.dev) or [production](https://app.openlims.dev). Pushes and pull requests run checks only. See the [CDK setup and operations guide](infra/README.md) for configuration, administrator access and recovery. Docker Compose remains the local demo environment.
+
+## Public project site
+
+The landing page at `frontend/site` shares the application's brand, type and ReUI components. It has its own build so the public site can be hosted at `openlims.dev` separately from the authenticated workspace at `app.openlims.dev`. All screenshots show synthetic records from a local demo. The public site needs no database, account or API credentials.
+
+From `frontend/`, run `npm ci` and `npm run site` to preview the homepage. Append `?view=journal` or `?view=tour` for the alternative designs. Run `npm run build:site` to generate the static files in `site-dist/`. Serve this directory at the root of a dedicated static host. The main application deployment publishes only `dist/`.
+
+To test the built site, serve `site-dist/` on a local port, for example with `python3 -m http.server 5199 --bind 127.0.0.1 --directory site-dist`. With Playwright Chromium installed, run `OPENLIMS_SITE_TEST_URL=http://127.0.0.1:5199 node --test tests/site.test.mjs` from `frontend/`.

@@ -11,7 +11,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "design": "vite --config vite.preview.config.ts",
-    "build:design": "tsc --noEmit && vite build --config vite.preview.config.ts"
+    "build:design": "tsc --noEmit && vite build --config vite.preview.config.ts",
+    "site": "vite --config vite.site.config.ts",
+    "build:site": "tsc --noEmit && vite build --config vite.site.config.ts && node site/render.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "3.1.5",
