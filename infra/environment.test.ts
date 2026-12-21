@@ -83,13 +83,19 @@ test("migration and API share an image but use separate credentials", () => {
 });
 
 test("webhooks run separately with signing credentials and an error alarm", () => {
-  release.resourceCountIs("AWS::ECS::Service", 2);
+  release.resourceCountIs("AWS::ECS::Service", 3);
   release.hasResourceProperties("AWS::ECS::TaskDefinition", {
     ContainerDefinitions: Match.arrayWith([Match.objectLike({
       Command: ["python", "-m", "app.integrations.worker"],
       HealthCheck: Match.objectLike({ Retries: 3 }),
       Environment: Match.arrayWith([{Name: "DB_USER",Value:"openlims_delivery"}]),
       Secrets: Match.arrayWith([Match.objectLike({ Name: "OPENLIMS_WEBHOOK_KEY" })]),
+    })]),
+  });
+  release.hasResourceProperties("AWS::ECS::TaskDefinition", {
+    ContainerDefinitions: Match.arrayWith([Match.objectLike({
+      Command: ["python", "-m", "app.integrations.inbound.worker"],
+      Environment: Match.arrayWith([{Name: "DB_USER", Value: "openlims_app"}]),
     })]),
   });
   base.hasResourceProperties("AWS::CloudWatch::Alarm", { MetricName: "WebhookErrors", AlarmActions: [Match.objectLike({ Ref: Match.stringLikeRegexp("^WebhookAlerts") })] });
@@ -167,7 +173,7 @@ test("workspace deep links load the SPA without rewriting API or asset paths", (
   });
   const [routeFunction] = Object.values(base.findResources("AWS::CloudFront::Function"));
   const handler = new Function("event", routeFunction.Properties.FunctionCode + "\nreturn handler(event);");
-  for (const uri of ["/integrations", "/workflows/3/edit", "/batches/5/samples/7", "/login", "/inventory/reagents/12"]) {
+  for (const uri of ["/instrument-runs", "/integrations", "/workflows/3/edit", "/batches/5/samples/7", "/login", "/inventory/reagents/12"]) {
     assert.equal(handler({ request: { uri } }).uri, "/index.html");
   }
   for (const uri of ["/api/samples", "/assets/index.js", "/samples/file.csv", "/mark.svg"]) {
@@ -180,6 +186,6 @@ test("pausing staging disables ingress and tasks while preserving storage", () =
   const infra = Template.fromStack(paused.base);
   infra.hasResourceProperties("AWS::CloudFront::Distribution", { DistributionConfig: { Enabled: false } });
   infra.hasResourceProperties("AWS::RDS::DBInstance", { DeletionProtection: true });
-  Template.fromStack(paused.web).resourcePropertiesCountIs("AWS::ECS::Service", { DesiredCount: 0 }, 2);
+  Template.fromStack(paused.web).resourcePropertiesCountIs("AWS::ECS::Service", { DesiredCount: 0 }, 3);
   assert.throws(() => environmentStacks("production", new App(), "pl-123abc", "owner@example.org", undefined, undefined, true), /Only staging/);
 });

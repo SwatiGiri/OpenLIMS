@@ -49,6 +49,14 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  inbound:
+    <<: *backend
+    command: ["python", "-m", "app.integrations.inbound.worker"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   worker:
     <<: *backend
     command: ["python", "-m", "app.integrations.worker"]

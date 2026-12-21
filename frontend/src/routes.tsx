@@ -34,7 +34,7 @@ const login = createRoute({
   validateSearch: (raw): { next?: string } => ({
     next:
       typeof raw.next === 'string' &&
-      /^\/(samples|batches|workflows|overview|audit-log|inventory|users|integrations)([/?]|$)/.test(
+      /^\/(samples|batches|workflows|overview|audit-log|inventory|users|integrations|instrument-runs)([/?]|$)/.test(
         raw.next,
       )
         ? raw.next
@@ -89,6 +89,11 @@ const workflows = createRoute({
 })
 const workflowRoute = <T extends string>(path: T) =>
   createRoute({ getParentRoute: () => workflows, path })
+const instrumentRuns = createRoute({
+  getParentRoute: child,
+  path: 'instrument-runs',
+  component: lazyRouteComponent(() => import('./InstrumentRuns')),
+})
 const integrations = createRoute({
   getParentRoute: child,
   path: 'integrations',
@@ -128,6 +133,7 @@ const routeTree = root.addChildren([
     workflowRoute('$id/requirements'),
   ]),
   integrations,
+  instrumentRuns,
   users.addChildren([account]),
   inventory.addChildren([
     inventoryRoute('instruments'),

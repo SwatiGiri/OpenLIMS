@@ -23,7 +23,7 @@ from .auth import Admin
 from .db import Database
 from .integrations import events
 from .models import Workflow
-from .schemas import InventoryType, WorkflowView
+from .schemas import InventoryType, StepRequirements, WorkflowView
 from .state_machine import compile_chart, move_state
 
 router = APIRouter(prefix="/api/admin/workflows", tags=["workflow authoring"])
@@ -92,7 +92,7 @@ SourceText = Annotated[str, StringConstraints(min_length=1, max_length=128_000)]
 StepStatus = Literal["in-progress", "completed", "failed"]
 
 
-class StepDetails(BaseModel):
+class StepDetails(StepRequirements):
     model_config = ConfigDict(extra="forbid")
 
     label: Name
@@ -199,6 +199,7 @@ class WorkflowSource(BaseModel):
                 raise ValueError(
                     f"State '{state_id}' has duplicate transitions. Use one event per destination."
                 )
+            details.validate_routing({t for t in targets if t in self.steps and self.steps[t].status=="in-progress"})
             edges[state_id] = targets
             for target in targets:
                 if target not in states:

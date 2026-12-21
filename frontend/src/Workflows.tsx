@@ -305,6 +305,7 @@ export function WorkflowCatalog({
             <div className="text-muted-foreground">
               {s.reagent_type && <p>Reagent · {s.reagent_type}</p>}
               {s.instrument_type && <p>Instrument · {s.instrument_type}</p>}
+              {s.protocol && <p>Protocol · {s.protocol}</p>}
               {!s.instrument_type && !s.reagent_type && 'None'}
             </div>
           </div>
@@ -434,6 +435,9 @@ function Requirements({
       editable.map(([id]) => [
         id,
         {
+          protocol: type(id + '-protocol'),
+          success_step: type(id + '-success'),
+          exception_step: type(id + '-exception'),
           reagent_type: type(id + '-reagent'),
           instrument_type: type(id + '-instrument'),
         },
@@ -492,10 +496,13 @@ function Requirements({
       <form
         className="space-y-4 max-w-3xl"
         onChange={(event) => {
-          const inputs = event.currentTarget.querySelectorAll('input')
+          const inputs = event.currentTarget.querySelectorAll('input,select')
           setDirty(
-            Array.from(inputs).some(
-              (input) => input.value !== input.defaultValue,
+            Array.from(inputs).some((input) =>
+              input instanceof HTMLSelectElement
+                ? input.value !== input.dataset.initial
+                : input instanceof HTMLInputElement &&
+                  input.value !== input.defaultValue,
             ),
           )
         }}
@@ -543,6 +550,40 @@ function Requirements({
                 defaultValue={s.instrument_type ?? ''}
               />
             </label>
+            <label className="sm:col-span-2">
+              Instrument protocol and version (optional)
+              <Input
+                className="mt-1"
+                name={id + '-protocol'}
+                readOnly={stale}
+                maxLength={100}
+                defaultValue={s.protocol ?? ''}
+              />
+            </label>
+            {['success', 'exception'].map((kind, i) => {
+              const initial = (i ? s.exception_step : s.success_step) || ''
+              return (
+                <label key={kind}>
+                  {i ? 'On sample failure' : 'On instrument success'}
+                  <select
+                    name={id + '-' + kind}
+                    disabled={stale}
+                    defaultValue={initial}
+                    data-initial={initial}
+                    className="block border rounded-md w-full p-2 mt-1 bg-background"
+                  >
+                    <option value="">Hold for review</option>
+                    {s.next
+                      .filter((t) => workflow.steps[t].status === 'in-progress')
+                      .map((t) => (
+                        <option key={t} value={t}>
+                          {workflow.steps[t].label}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )
+            })}
           </fieldset>
         ))}
         {!!error && !superseded && (

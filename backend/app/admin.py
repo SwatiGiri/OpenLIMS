@@ -38,7 +38,9 @@ def list_accounts(_admin: Admin, session: Database) -> list[AccountView]:
     return [
         AccountView.model_validate(account)
         for account in session.scalars(
-            select(LabUser).order_by(LabUser.name, LabUser.id)
+            select(LabUser)
+            .where(LabUser.password_hash.is_not(None))
+            .order_by(LabUser.name, LabUser.id)
         )
     ]
 
@@ -90,7 +92,10 @@ def change_role(
         account.id: account
         for account in session.scalars(
             select(LabUser)
-            .where(LabUser.id.in_((admin.id, account_id)))
+            .where(
+                LabUser.id.in_((admin.id, account_id)),
+                LabUser.password_hash.is_not(None),
+            )
             .order_by(LabUser.id)
             .with_for_update()
             .execution_options(populate_existing=True)

@@ -94,6 +94,25 @@ class UserView(BaseModel):
 
 
 class StepRequirements(BaseModel):
+    protocol: InventoryType | None = None
+    success_step: Annotated[str, Field(min_length=1, max_length=50)] | None = None
+    exception_step: Annotated[str, Field(min_length=1, max_length=50)] | None = None
+
+    def validate_routing(self, allowed: set[str]) -> None:
+        if self.protocol and not self.instrument_type:
+            raise ValueError("Specify an instrument type for the protocol.")
+        targets = [
+            target for target in (self.success_step, self.exception_step) if target
+        ]
+        if targets and (
+            not self.protocol
+            or len(set(targets)) != len(targets)
+            or not set(targets) <= allowed
+        ):
+            raise ValueError(
+                "Automated routing requires a protocol and distinct non-terminal next steps."
+            )
+
     reagent_type: InventoryType | None = None
     instrument_type: InventoryType | None = None
 
@@ -172,7 +191,8 @@ class SampleDetail(SampleView):
 
 class BatchCreate(BaseModel):
     name: Annotated[
-        str, StringConstraints(strip_whitespace=True, max_length=100, pattern=r"^[^\x00]+$")
+        str,
+        StringConstraints(strip_whitespace=True, max_length=100, pattern=r"^[^\x00]+$"),
     ]
     workflow_id: int = Field(gt=0)
     step: str = Field(min_length=1, max_length=50)

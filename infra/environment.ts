@@ -125,7 +125,7 @@ export function environmentStacks(
           code: cf.FunctionCode.fromInline(`function handler(event) {
             var request = event.request;
             var section = request.uri.split('/')[1];
-            var pages = ['login','overview','audit-log','samples','batches','workflows','users','integrations','inventory'];
+            var pages = ['login','overview','audit-log','samples','batches','workflows','users','integrations','inventory','instrument-runs'];
             if (pages.indexOf(section) !== -1 && request.uri.indexOf('.') === -1) {
               request.uri = '/index.html';
             }
@@ -295,9 +295,27 @@ export function environmentStacks(
     deploymentConfiguration: service.deploymentConfiguration,
     networkConfiguration: service.networkConfiguration,
   });
+  const inbound = new ecs.FargateTaskDefinition(web, "InboundWorker", {
+    cpu: 256, memoryLimitMiB: 512,
+  });
+  inbound.addContainer("Reconcile", {
+    image: image(),
+    environment: { ...database, DB_USER: "openlims_app" },
+    secrets: { DB_PASSWORD: ecs.Secret.fromSecretsManager(password) },
+    command: ["python", "-m", "app.integrations.inbound.worker"],
+    logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: "inbound" }),
+  });
+  new ecs.CfnService(web, "InboundService", {
+    cluster: cluster.clusterArn,
+    launchType: "FARGATE",
+    desiredCount: paused ? 0 : 1,
+    taskDefinition: inbound.taskDefinitionArn,
+    deploymentConfiguration: service.deploymentConfiguration,
+    networkConfiguration: service.networkConfiguration,
+  });
   const failures = new logs.MetricFilter(base, "WebhookErrors", {
     logGroup,
-    filterPattern: logs.FilterPattern.anyTerm("webhook_dead_letter", "webhook_worker_error"),
+    filterPattern: logs.FilterPattern.anyTerm("webhook_dead_letter", "webhook_worker_error", "inbound_worker_error"),
     metricNamespace: "OpenLIMS/" + environment,
     metricName: "WebhookErrors",
     metricValue: "1",

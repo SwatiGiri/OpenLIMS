@@ -103,3 +103,13 @@ test('admin can open webhook subscriptions after sign-in', { skip }, async (t) =
   await page.keyboard.press('Escape')
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
 })
+
+test('instrument run workspace supports inbound source registration', { skip }, async (t) => {
+  const page = await workspace(t, '/integrations', 'admin')
+  await page.getByRole('link', {name: 'Manage inbound sources and runs'}).click()
+  await page.getByRole('heading', {name: 'Instrument runs'}).waitFor()
+  await page.getByRole('button', {name: 'Sources', exact: true}).click()
+  await page.getByRole('button', {name: 'Register source'}).waitFor()
+  await page.getByRole('button', {name: 'Events', exact: true}).click()
+  await page.getByText('No incoming events yet.').waitFor()
+})

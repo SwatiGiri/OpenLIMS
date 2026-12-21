@@ -67,6 +67,9 @@ export interface Batch extends BatchInput {
 }
 
 export interface StepRequirements {
+  protocol?: string | null
+  success_step?: string | null
+  exception_step?: string | null
   reagent_type: string | null
   instrument_type: string | null
 }

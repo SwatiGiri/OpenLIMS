@@ -126,6 +126,7 @@ export function BatchIndex() {
   return (
     <>
       <h1 className="text-[26px] font-semibold tracking-tight">Batches</h1>
+      <Link to="/instrument-runs" className="text-primary text-sm underline">Instrument worklists and runs</Link>
       <Input
         placeholder="Filter batches…"
         aria-label="Filter batches"
