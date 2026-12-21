@@ -13,6 +13,8 @@ type Endpoint = {
   name: string
   url: string
   active: boolean
+  revision: number
+  tested: boolean
   last_success: string | null
   failures: number
   events: string[]
@@ -93,6 +95,7 @@ export default function Integrations() {
       page(undefined)
       await refresh()
     } catch (err) {
+      if (method === 'PATCH') await refresh()
       fail(errorMessage(err))
     } finally { setBusy(false) }
   }
@@ -113,7 +116,7 @@ export default function Integrations() {
       {endpoints.data?.length === 0 && <p className="p-5">Add a receiving application and choose the events it should receive.</p>}
       {endpoints.data?.map(h => <section key={h.id} className="flex flex-wrap justify-between items-center gap-3 p-4">
         <div className="min-w-0 space-y-1">
-          <h2 className="font-semibold break-words">{h.name} <span className="ml-2 text-xs font-normal text-muted-foreground">{h.active ? 'Enabled' : 'Disabled'} · {h.events.length} subscriptions</span></h2>
+          <h2 className="font-semibold break-words">{h.name} <span className="ml-2 text-xs font-normal text-muted-foreground">{h.active ? 'Enabled' : h.tested ? 'Disabled' : 'Test required'} · {h.events.length} subscriptions</span></h2>
           <p className="text-muted-foreground break-all">{h.url}</p>
           <p className="text-xs">{h.last_success ? 'Last success · '+date(h.last_success) : 'No successful deliveries yet'}
             {h.failures > 0 && <span className="text-destructive"> · {h.failures} failed or retrying</span>}
@@ -121,7 +124,7 @@ export default function Integrations() {
           <p className="text-xs">{h.workflow_code || 'All workflows'} · {h.sample_type || 'All sample types'} · {h.max_attempts} attempts</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={busy || !h.active} onClick={() => {
+          <Button variant="outline" disabled={busy} onClick={() => {
             filter(h.id); setStatus(''); showAudit(false)
             void write('/'+h.id+'/test','Test event queued. Check delivery history for the response.')
           }}>Send test</Button>
@@ -130,8 +133,8 @@ export default function Integrations() {
             if (confirm('Rotate the signing secret for '+h.name+'? The current key will work for another 24 hours. Any older key will expire immediately.'))
               void write('/'+h.id+'/rotate-secret','Signing secret rotated.')
           }}>Rotate secret</Button>
-          <Button variant="outline" disabled={busy} onClick={() => {
-            if (confirm(h.active ? 'Pause queued deliveries and skip new events for '+h.name+'? Requests already in progress may finish.' : 'Resume pending deliveries for '+h.name+'?'))
+          <Button variant="outline" disabled={busy || (!h.active && !h.tested)} onClick={() => {
+            if (confirm(h.active ? 'Pause queued deliveries and skip new events for '+h.name+'? Requests already in progress may finish.' : 'Enable event delivery to '+h.name+'?'))
               void write('/'+h.id+(h.active?'/disable':'/enable'),'Endpoint updated.')
           }}>{h.active?'Disable':'Enable'}</Button>
         </div>
@@ -182,7 +185,7 @@ export default function Integrations() {
           const events=fields.getAll('events')
           if (!events.length) return fail('Select at least one event.')
           void write(existing?'/'+existing.id:'','Endpoint saved.',{
-            name:fields.get('name'), ...(!existing && {url:fields.get('url')}),
+            name:fields.get('name'), ...(existing ? {revision:existing.revision} : {url:fields.get('url')}),
             max_attempts:Number(fields.get('attempts')),events,
             workflow_code:fields.get('workflow')||null,sample_type:fields.get('sample')||null,
           },existing?'PATCH':'POST')
@@ -207,7 +210,7 @@ export default function Integrations() {
     </Sheet>
     <Sheet open={!!secret} onOpenChange={open=>{if(!open)reveal('')}}>
       <SheetContent><SheetHeader><SheetTitle>Signing secret</SheetTitle>
-        <SheetDescription>Save this secret in the receiving application now. It is shown only once.</SheetDescription></SheetHeader>
+        <SheetDescription>Save this secret in the receiving application now. It is shown only once. For a new endpoint, send a test and confirm receipt before enabling delivery.</SheetDescription></SheetHeader>
         <code className="p-5 break-all select-all">{secret}</code>
         <Button className="mx-5" onClick={()=>reveal('')}>Done</Button>
       </SheetContent>

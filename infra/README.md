@@ -17,6 +17,10 @@ Each environment has its own VPC, NAT gateway, internal load balancer, CloudFron
 
 CloudFront serves the Vite build and forwards uncached API requests through a VPC origin to the internal ALB over HTTP. The production API accepts browser writes from https://app.openlims.dev. Staging also accepts its original CloudFront origin. Demo mode is disabled. Use synthetic data in staging.
 
+## Pause staging
+
+Run the deployment workflow on main with staging selected and **pause_staging** checked. This disables the staging CloudFront distribution, scales both staging ECS services to zero, and skips migrations. It preserves RDS, backups, the network and DNS. These resources can still incur costs. Run a normal staging deployment to restore service and apply migrations. Production rejects pause mode.
+
 ## First sign-in
 
 In the target infrastructure stack, open **Outputs → AdminSecret**. Retrieve that secret's value in AWS Secrets Manager and use the email configured for that environment. Each environment generates a separate password. The migration task creates an administrator only when none exists. Rerunning it leaves existing passwords unchanged. The seed step installs the sample intake workflow without demo accounts or samples.

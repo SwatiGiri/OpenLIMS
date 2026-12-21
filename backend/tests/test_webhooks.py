@@ -9,7 +9,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 from test_access import Client
 
@@ -170,6 +170,7 @@ class Contracts(unittest.TestCase):
 
     def test_definition_and_availability(self):
         session = Mock()
+        session.scalar.side_effect = [1, 2, 3]
         workflow = NS(
             id=1,
             code="INTAKE",
@@ -202,6 +203,14 @@ class Contracts(unittest.TestCase):
 )
 class Integration(unittest.TestCase):
     def test_delivery(self):
+        delivery_engine = create_engine(
+            engine.url.set(
+                username="openlims_delivery",
+                password=os.environ["WEBHOOK_WORKER_PASSWORD"],
+            )
+        )
+        self.addCleanup(delivery_engine.dispose)
+        self.enterContext(patch.object(worker, "engine", delivery_engine))
         url = os.environ["OPENLIMS_TEST_URL"]
         admin, lab = Client(url), Client(url)
         self.assertEqual(admin.login(DEMO_ADMIN_EMAIL)[0], 200)
@@ -227,6 +236,17 @@ class Integration(unittest.TestCase):
             call("POST", endpoint + "/rotate-secret")["secret"], created["secret"]
         )
 
+        self.assertFalse(call("GET", endpoint)["active"])
+        call("POST", endpoint + "/enable", expected=409)
+        call("POST", endpoint + "/test", expected=202)
+        with patch.object(worker, "send", return_value=(204, None)):
+            self.assertTrue(worker.process_one())
+        call("POST", endpoint + "/enable")
+        edit = {key: value for key, value in settings.items() if key != "url"}
+        edit["revision"] = call("GET", endpoint)["revision"]
+        call("PATCH", endpoint, edit)
+        call("PATCH", endpoint, edit, expected=409)
+
         def queue():
             return call("GET", "/deliveries?endpoint=" + created["id"])
 
@@ -250,7 +270,7 @@ class Integration(unittest.TestCase):
             )[0],
             201,
         )
-        self.assertEqual(len(queue()), 1)
+        self.assertEqual(len(queue()), 2)
         delivery = "/deliveries/" + str(queue()[0]["id"])
         snapshot = call("GET", delivery)["payload"]
         with patch.object(worker, "send", return_value=(503, None)):
@@ -268,9 +288,22 @@ class Integration(unittest.TestCase):
         self.assertEqual(detail["status"], "delivered")
         self.assertEqual(len(detail["history"]), 3)
         call("POST", endpoint + "/test", expected=202)
+        claim = worker.claim()
+        with Session(engine) as session, session.begin():
+            session.execute(
+                text(
+                    "UPDATE webhook_deliveries SET next_at=now()-interval '1 minute',attempts=8 WHERE id=:id"
+                ),
+                {"id": claim["id"]},
+            )
+        with patch.object(worker, "send") as send:
+            worker.process_one()
+            send.assert_not_called()
+        self.assertEqual(queue()[0]["status"], "dead_letter")
         call("POST", endpoint + "/disable")
         self.assertFalse(worker.process_one())
         call("POST", endpoint + "/enable")
+        call("POST", endpoint + "/test", expected=202)
         with patch.object(worker, "send", return_value=(200, None)):
             self.assertTrue(worker.process_one())
         self.assertEqual(queue()[0]["event_type"], "webhook.test")

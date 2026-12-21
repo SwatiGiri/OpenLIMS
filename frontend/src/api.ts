@@ -182,6 +182,9 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
   const response = await fetch('/api' + path, options)
   if (response.status === 204) return undefined as T
   if (response.ok) return response.json()
+  if (response.status === 403 && path.startsWith('/webhooks')) {
+    window.dispatchEvent(new Event('openlims-session-ended'))
+  }
   if (response.status === 401 && path !== '/auth/login' && path !== '/auth/me') {
     window.dispatchEvent(new Event('openlims-session-ended'))
   }

@@ -3,6 +3,10 @@ run-name: Deploy ${{ inputs.target }} from ${{ github.ref_name }} by @${{ github
 on:
   workflow_dispatch:
     inputs:
+      pause_staging:
+        description: Take staging offline without deleting its database (staging only)
+        type: boolean
+        default: false
       target:
         description: Environment
         required: true
@@ -55,6 +59,7 @@ jobs:
           role-session-name: OpenLIMS-${{ github.run_id }}
       - run: infra/deploy.sh
         env:
+          PAUSE_STAGING: ${{ inputs.pause_staging }}
           DEPLOY_ENV: ${{ inputs.target }}
           AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}

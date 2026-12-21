@@ -87,6 +87,8 @@ test("webhooks run separately with signing credentials and an error alarm", () =
   release.hasResourceProperties("AWS::ECS::TaskDefinition", {
     ContainerDefinitions: Match.arrayWith([Match.objectLike({
       Command: ["python", "-m", "app.integrations.worker"],
+      HealthCheck: Match.objectLike({ Retries: 3 }),
+      Environment: Match.arrayWith([{Name: "DB_USER",Value:"openlims_delivery"}]),
       Secrets: Match.arrayWith([Match.objectLike({ Name: "OPENLIMS_WEBHOOK_KEY" })]),
     })]),
   });
@@ -171,4 +173,13 @@ test("workspace deep links load the SPA without rewriting API or asset paths", (
   for (const uri of ["/api/samples", "/assets/index.js", "/samples/file.csv", "/mark.svg"]) {
     assert.equal(handler({ request: { uri } }).uri, uri);
   }
+});
+
+test("pausing staging disables ingress and tasks while preserving storage", () => {
+  const paused = environmentStacks("staging", new App(), "pl-123abc", "owner@example.org", undefined, undefined, true);
+  const infra = Template.fromStack(paused.base);
+  infra.hasResourceProperties("AWS::CloudFront::Distribution", { DistributionConfig: { Enabled: false } });
+  infra.hasResourceProperties("AWS::RDS::DBInstance", { DeletionProtection: true });
+  Template.fromStack(paused.web).resourcePropertiesCountIs("AWS::ECS::Service", { DesiredCount: 0 }, 2);
+  assert.throws(() => environmentStacks("production", new App(), "pl-123abc", "owner@example.org", undefined, undefined, true), /Only staging/);
 });

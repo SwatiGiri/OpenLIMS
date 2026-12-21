@@ -1,19 +1,23 @@
 """Run with python -m app.integrations.worker."""
 
+import json
 import logging
 import random
+import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
+from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..db import engine
-from .security import UnsafeDestination, send, signing_key
+from .security import UnsafeDestination, signing_key
 
 log = logging.getLogger("webhooks")
 DELAYS = (30, 120, 600, 1800, 7200, 21600, 43200)
@@ -43,6 +47,27 @@ def outcome(code, attempt, limit, header=None, blocked=False):
     )
 
 
+def send(url, payload, salts):
+    # Bound the entire attempt, including name resolution and slow headers.
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "app.integrations.security"],
+            input=json.dumps([url, payload, [str(s) if s else None for s in salts]]),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=25,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise TimeoutError from exc
+    if result.returncode == 2:
+        raise UnsafeDestination
+    if result.returncode:
+        raise OSError("Webhook delivery failed")
+    return json.loads(result.stdout)
+
+
 def claim():
     with Session(engine) as session, session.begin():
         row = (
@@ -53,8 +78,11 @@ def claim():
                 e.payload
             FROM webhook_deliveries d JOIN webhook_endpoints h ON h.id=d.endpoint_id
             JOIN integration_events e ON e.id=d.event_id
-            WHERE h.active AND d.next_at<=now()
-            ORDER BY d.next_at,d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
+            WHERE (h.active OR e.event_type='webhook.test') AND d.next_at<=now()
+            AND NOT EXISTS (SELECT 1 FROM webhook_deliveries busy
+                 WHERE busy.endpoint_id=d.endpoint_id AND busy.status='processing'
+                 AND busy.next_at>now())
+            ORDER BY d.next_at,d.id LIMIT 1 FOR UPDATE OF d,h SKIP LOCKED
         """)
             )
             .mappings()
@@ -68,6 +96,24 @@ def claim():
                                   VALUES (:id,'Lease expired before acknowledgement')"""),
                 {"id": row.id},
             )
+        # Recheck after taking the endpoint lock in case another poll committed
+        # a lease between our first query snapshot and row locking.
+        if session.scalar(
+            text("""SELECT EXISTS (SELECT 1 FROM webhook_deliveries
+            WHERE endpoint_id=(SELECT endpoint_id FROM webhook_deliveries WHERE id=:id)
+            AND status='processing' AND next_at>now())"""),
+            {"id": row.id},
+        ):
+            return None
+        if row.attempts >= row.max_attempts:
+            session.execute(
+                text("""UPDATE webhook_deliveries SET status='dead_letter',
+                next_at=NULL,lease=NULL,error='Attempt limit reached before reclaim'
+                WHERE id=:id"""),
+                {"id": row.id},
+            )
+            log.warning("webhook_dead_letter delivery=%s", row.id)
+            return None
         lease = uuid4()
         session.execute(
             text("""UPDATE webhook_deliveries SET lease=:lease,status='processing',
@@ -127,7 +173,9 @@ def process_one():
 def run():
     while True:
         try:
-            if not process_one():
+            processed = process_one()
+            Path("/tmp/openlims-worker-ready").touch()
+            if not processed:
                 time.sleep(2)
         except Exception as exc:  # noqa: BLE001 - isolate worker failures and avoid logging parameters
             log.error("webhook_worker_error %s", type(exc).__name__)

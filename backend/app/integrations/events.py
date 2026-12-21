@@ -109,6 +109,9 @@ def definition(session, workflow, availability=False):
         else ("published" if workflow.version == 1 else "version_published")
     )
     data = {"workflow_code": workflow.code, "active": workflow.active}
+    data["revision"] = session.scalar(
+        text("SELECT nextval('workflow_notification_revision')")
+    )
     if not availability:
         data.update(
             workflow_id=workflow.id,

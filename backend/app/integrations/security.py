@@ -108,3 +108,12 @@ def send(url, payload, salts):
             return response.status, response.getheader("Retry-After")
     finally:
         connection.close()
+
+
+if __name__ == "__main__":
+    import sys
+
+    try:
+        print(json.dumps(send(*json.load(sys.stdin))))
+    except UnsafeDestination:
+        sys.exit(2)

@@ -23,4 +23,5 @@ if ((zoneId || certificateArn) && (
 )) throw Error("Set both ZONE_ID and a us-east-1 CERTIFICATE_ARN");
 environmentStacks(environment, app, prefix, email, process.env.OPENROUTER_SECRET_ARN,
   zoneId && certificateArn ? { zoneId, certificateArn } : undefined,
+  process.env.PAUSE_STAGING === "true",
 );

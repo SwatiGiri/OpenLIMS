@@ -81,7 +81,7 @@ async def protect_browser_requests(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError):
-    if request.url.path.startswith(("/api/auth/", "/api/admin/")):
+    if request.url.path.startswith(("/api/auth/", "/api/admin/", "/api/webhooks")):
         # Validation responses can otherwise echo credentials from the request.
         details = [
             {key: issue[key] for key in ("type", "loc", "msg")}

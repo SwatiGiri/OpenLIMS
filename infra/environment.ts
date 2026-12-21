@@ -32,8 +32,10 @@ export function environmentStacks(
   email: string,
   routerSecret?: string,
   domain?: { zoneId: string; certificateArn: string },
+  paused = false,
 ) {
   const production = environment === "production";
+  if (production && paused) throw Error("Only staging can be paused");
   if (production && !domain) throw Error("Production requires a custom domain");
   const base = new Stack(app, production ? "OpenLimsProduction" : "OpenLimsStaging", {
     terminationProtection: production,
@@ -79,6 +81,7 @@ export function environmentStacks(
       generateSecretString: { passwordLength: 36, excludePunctuation: true },
     });
   const password = secret("AppPassword");
+  const workerPassword = secret("WebhookWorkerPassword");
   const admin = secret("InitialAdmin");
   const bucket = new s3.Bucket(base, "Site", {
     blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -112,6 +115,7 @@ export function environmentStacks(
       ),
       minimumProtocolVersion: cf.SecurityPolicyProtocol.TLS_V1_2_2021,
     }),
+    enabled: !paused,
     defaultRootObject: "index.html",
     defaultBehavior: {
       origin: origins.S3BucketOrigin.withOriginAccessControl(bucket),
@@ -197,6 +201,7 @@ export function environmentStacks(
     secrets: {
       DB_PASSWORD: ecs.Secret.fromSecretsManager(db.secret!, "password"),
       APP_PASSWORD: ecs.Secret.fromSecretsManager(password),
+      WEBHOOK_WORKER_PASSWORD: ecs.Secret.fromSecretsManager(workerPassword),
       ADMIN_PASSWORD: ecs.Secret.fromSecretsManager(admin),
     },
   });
@@ -244,7 +249,7 @@ export function environmentStacks(
   const service = new ecs.CfnService(web, "Service", {
     cluster: cluster.clusterArn,
     launchType: "FARGATE",
-    desiredCount: 1,
+    desiredCount: paused ? 0 : 1,
     taskDefinition: api.taskDefinitionArn,
     deploymentConfiguration: {
       deploymentCircuitBreaker: { enable: true, rollback: true },
@@ -270,15 +275,22 @@ export function environmentStacks(
   });
   worker.addContainer("Deliver", {
     image: image(),
-    environment: { ...database, DB_USER: "openlims_app" },
-    secrets: workerSecrets,
+    environment: { ...database, DB_USER: "openlims_delivery" },
+    secrets: { ...workerSecrets, DB_PASSWORD: ecs.Secret.fromSecretsManager(workerPassword) },
+    healthCheck: {
+      command: ["CMD", "python", "-c", "from pathlib import Path; import time,sys; sys.exit(time.time()-Path('/tmp/openlims-worker-ready').stat().st_mtime > 60)"],
+      interval: Duration.seconds(20),
+      timeout: Duration.seconds(5),
+      startPeriod: Duration.seconds(30),
+      retries: 3,
+    },
     command: ["python", "-m", "app.integrations.worker"],
     logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: "webhooks" }),
   });
   new ecs.CfnService(web, "WebhookService", {
     cluster: cluster.clusterArn,
     launchType: "FARGATE",
-    desiredCount: 1,
+    desiredCount: paused ? 0 : 1,
     taskDefinition: worker.taskDefinitionArn,
     deploymentConfiguration: service.deploymentConfiguration,
     networkConfiguration: service.networkConfiguration,

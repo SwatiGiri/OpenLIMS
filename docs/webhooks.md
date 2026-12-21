@@ -2,10 +2,10 @@
 
 ## Connect a receiver
 
-1. Start the workspace with `docker compose up --build`. Compose runs migration 0009 and starts the API and worker. For a manual installation, set the same random `OPENLIMS_WEBHOOK_KEY` (at least 32 characters, generated from 32 random bytes or more) for both processes. Run `alembic upgrade head` as the owner and apply the runtime grants in `app.initialize_staging` for AWS. Run `python -m app.integrations.worker` from the backend directory alongside the API.
+1. Start the workspace with `docker compose up --build`. Compose runs migrations through 0010 and starts the API and worker. For a manual installation, set the same random `OPENLIMS_WEBHOOK_KEY` (at least 32 characters, generated from 32 random bytes or more) for both processes. Run `alembic upgrade head` as the owner and apply the runtime grants in `app.initialize_staging` for AWS. Run `python -m app.integrations.worker` from the backend directory alongside the API.
 2. Sign in as an administrator. Open **Integrations → Add endpoint**. Enter a unique name, HTTPS URL and at least one event. Use an approved public DNS hostname with IPv4 connectivity on port 443. Credentials, query strings, fragments, private IPs and HTTP redirects are unsupported. The worker checks every IPv4 answer and connects to a validated address with certificate verification against the original hostname.
-3. Saving enables the endpoint immediately. Copy the one-time `whsec_` value into the receiving application's secret store. Use only synthetic data while validating an integration. Never put secrets in URL paths. URLs and settings appear in the configuration log.
-4. Choose **Send test**. The selected receiver gets a signed `webhook.test` with `data.synthetic=true`, regardless of filters. A queued test can still fail. Open **Delivery history** to confirm a 2xx response and inspect the attempt record.
+3. New endpoints start disabled. Copy the one-time `whsec_` value into the receiving application's secret store. Use only synthetic data while validating an integration. Never put secrets in URL paths. URLs and settings appear in the configuration log.
+4. Choose **Send test**. The selected receiver gets a signed `webhook.test` with `data.synthetic=true`, regardless of filters. A queued test can still fail. Open **Delivery history** to confirm a 2xx response and inspect the attempt record. Confirm the intended application received and verified the test before choosing **Enable**.
 5. Register a synthetic sample, assign an active workflow, then move it to a new step. Confirm the event IDs and revisions at the receiver. Test a transient outage and verify repeated delivery produces only one downstream change.
 
 ## Subscription rules
@@ -81,11 +81,11 @@ def verify(headers, raw_body, secret):
     return event
 ```
 
-Acknowledge with 2xx after durable acceptance. Store the event ID under a unique constraint alongside the downstream update or inbox insert. Return 2xx for a duplicate already accepted. Retries keep the ID and snapshot and refresh the signature timestamp. Multiple workers can deliver out of order. Use run ID and revision to protect current-state views. A terminal transition and its outcome share a revision and have separate event IDs. Subscribe to one of these if either would trigger the same downstream action.
+Acknowledge with 2xx after durable acceptance. Store the event ID under a unique constraint alongside the downstream update or inbox insert. Return 2xx for a duplicate already accepted. Retries keep the ID and snapshot and refresh the signature timestamp. Multiple workers can deliver out of order. For workflow definitions and availability, track the highest revision per workflow code to prevent stale availability updates. Revisions can have gaps. Use run ID and revision to protect current-state views. A terminal transition and its outcome share a revision and have separate event IDs. Subscribe to one of these if either would trigger the same downstream action.
 
 ## Delivery and operations
 
-OpenLIMS inserts event snapshots and matching delivery rows in the business transaction. Subscriptions are evaluated at publication time. Workers claim deliveries with row locks and two-minute leases, release the locks, then send HTTPS requests. An expired lease can produce another attempt. Only the current lease holder can record the result. The worker uses four threads and eight-second socket timeouts.
+OpenLIMS inserts event snapshots and matching delivery rows in the business transaction. Subscriptions are evaluated at publication time. Workers claim deliveries with row locks and two-minute leases, release the locks, then send HTTPS requests. An expired lease can produce another attempt. Only the current lease holder can record the result. The worker uses four threads and eight-second socket timeouts and a 25-second total deadline per attempt.
 
 - HTTP 408, 429, 5xx and network errors retry with jitter. The default eight total attempts use delays of 30 seconds, 2 minutes, 10 minutes, 30 minutes, 2 hours, 6 hours and 12 hours. A valid Retry-After can extend a delay up to 24 hours. Other non-2xx responses and blocked destinations fail immediately.
 - Choose **Failed** or **Retrying** in delivery history. Inspect the response code and sanitized error. Fix the receiver before selecting **Retry now**. This resets the attempt budget and preserves the snapshot, ID and previous history. Successful deliveries to other subscribers are unaffected.

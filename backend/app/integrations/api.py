@@ -1,20 +1,37 @@
 """Administrator controls. A URL change requires a new endpoint and key."""
 
 import json
+from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from ..auth import Admin
+from ..auth import Admin, require_admin
 from ..db import Database
+from ..models import LabUser
 from ..schemas import SampleType
 from .events import EVENTS, event, publish
 from .security import encoded_secret, validate_url
 
 router = APIRouter(prefix="/api/webhooks", tags=["Webhooks"])
+
+
+def write_admin(session: Database, actor: Admin):
+    current = session.get(
+        LabUser, actor.id, populate_existing=True, with_for_update={"read": True}
+    )
+    if current is None:
+        raise HTTPException(401, "Sign in to continue.")
+    return require_admin(current)
+
+
+WriteAdmin = Annotated[LabUser, Depends(write_admin)]
+TESTED = """EXISTS (SELECT 1 FROM webhook_deliveries t
+        JOIN integration_events e ON e.id=t.event_id
+        WHERE t.endpoint_id=h.id AND t.status='delivered' AND e.event_type='webhook.test')"""
 
 
 class Settings(BaseModel):
@@ -31,6 +48,10 @@ class Settings(BaseModel):
         if len(set(value)) != len(value) or set(value) - set(EVENTS):
             raise ValueError("Select unique supported events.")
         return value
+
+
+class Edit(Settings):
+    revision: int = Field(ge=1)
 
 
 class Create(Settings):
@@ -54,12 +75,12 @@ def audit(session, actor, endpoint, action, details=None):
 
 def lock(session, endpoint):
     row = session.execute(
-        text("SELECT active FROM webhook_endpoints WHERE id=:id FOR UPDATE"),
+        text("SELECT revision FROM webhook_endpoints WHERE id=:id FOR UPDATE"),
         {"id": endpoint},
     ).first()
     if not row:
         raise HTTPException(404, "Endpoint not found.")
-    return row.active
+    return row.revision
 
 
 def configure(session, endpoint, body):
@@ -92,8 +113,8 @@ def endpoints(session: Database, _actor: Admin):
     return [
         dict(row)
         for row in session.execute(
-            text("""
-        SELECT h.id,h.name,h.url,h.active,h.max_attempts,h.overlap_until,
+            text(f"""
+        SELECT h.id,h.name,h.url,h.active,h.max_attempts,h.overlap_until,h.revision,{TESTED} AS tested,
           array_agg(s.event_type ORDER BY s.event_type) AS events,
           s.workflow_code,s.sample_type,
           (SELECT max(d.delivered_at) FROM webhook_deliveries d WHERE d.endpoint_id=h.id) AS last_success,
@@ -107,7 +128,7 @@ def endpoints(session: Database, _actor: Admin):
 
 
 @router.post("", status_code=201)
-def create(body: Create, session: Database, actor: Admin):
+def create(body: Create, session: Database, actor: WriteAdmin):
     endpoint, salt = uuid4(), uuid4()
     try:
         secret = encoded_secret(salt)
@@ -135,12 +156,16 @@ def create(body: Create, session: Database, actor: Admin):
 
 
 @router.patch("/{endpoint}")
-def update(endpoint: UUID, body: Settings, session: Database, actor: Admin):
-    lock(session, endpoint)
+def update(endpoint: UUID, body: Edit, session: Database, actor: WriteAdmin):
+    if lock(session, endpoint) != body.revision:
+        raise HTTPException(
+            409,
+            "Another admin changed this endpoint. Reopen the editor for current settings.",
+        )
     try:
         session.execute(
             text(
-                "UPDATE webhook_endpoints SET name=:name,max_attempts=:limit WHERE id=:id"
+                "UPDATE webhook_endpoints SET revision=revision+1,name=:name,max_attempts=:limit WHERE id=:id"
             ),
             {"id": endpoint, "name": body.name, "limit": body.max_attempts},
         )
@@ -152,7 +177,7 @@ def update(endpoint: UUID, body: Settings, session: Database, actor: Admin):
 
 
 @router.post("/{endpoint}/rotate-secret")
-def rotate(endpoint: UUID, session: Database, actor: Admin):
+def rotate(endpoint: UUID, session: Database, actor: WriteAdmin):
     lock(session, endpoint)
     salt = uuid4()
     secret = encoded_secret(salt)
@@ -166,9 +191,8 @@ def rotate(endpoint: UUID, session: Database, actor: Admin):
 
 
 @router.post("/{endpoint}/test", status_code=202)
-def test_event(endpoint: UUID, session: Database, actor: Admin):
-    if not lock(session, endpoint):
-        raise HTTPException(409, "Enable the endpoint first.")
+def test_event(endpoint: UUID, session: Database, actor: WriteAdmin):
+    lock(session, endpoint)
     snapshot = event("webhook.test", "test", {"synthetic": True})
     publish(session, snapshot, target=endpoint)
     audit(session, actor, endpoint, "tested", {"event_id": snapshot["id"]})
@@ -242,11 +266,13 @@ def detail(delivery: int, session: Database, _actor: Admin):
 
 
 @router.post("/deliveries/{delivery}/retry", status_code=202)
-def retry(delivery: int, session: Database, actor: Admin):
+def retry(delivery: int, session: Database, actor: WriteAdmin):
     endpoint = session.scalar(
         text("""UPDATE webhook_deliveries d SET status='pending',attempts=0,
         next_at=now(),error=NULL,response_code=NULL FROM webhook_endpoints h
-        WHERE d.id=:id AND h.id=d.endpoint_id AND h.active AND d.status IN ('retrying','dead_letter')
+        WHERE d.id=:id AND h.id=d.endpoint_id AND (h.active OR EXISTS
+          (SELECT 1 FROM integration_events e WHERE e.id=d.event_id AND e.event_type='webhook.test'))
+          AND d.status IN ('retrying','dead_letter')
         RETURNING d.endpoint_id"""),
         {"id": delivery},
     )
@@ -257,19 +283,28 @@ def retry(delivery: int, session: Database, actor: Admin):
 
 
 @router.post("/{endpoint}/enable")
-def enable(endpoint: UUID, session: Database, actor: Admin):
+def enable(endpoint: UUID, session: Database, actor: WriteAdmin):
     return toggle(endpoint, "enable", session, actor)
 
 
 @router.post("/{endpoint}/disable")
-def disable(endpoint: UUID, session: Database, actor: Admin):
+def disable(endpoint: UUID, session: Database, actor: WriteAdmin):
     return toggle(endpoint, "disable", session, actor)
 
 
 def toggle(endpoint, action, session, actor):
     lock(session, endpoint)
+    if action == "enable" and not session.scalar(
+        text(f"SELECT {TESTED} FROM webhook_endpoints h WHERE h.id=:id"),
+        {"id": endpoint},
+    ):
+        raise HTTPException(
+            409, "Send a successful test event before enabling this endpoint."
+        )
     session.execute(
-        text("UPDATE webhook_endpoints SET active=:active WHERE id=:id"),
+        text(
+            "UPDATE webhook_endpoints SET active=:active,revision=revision+1 WHERE id=:id"
+        ),
         {"active": action == "enable", "id": endpoint},
     )
     audit(session, actor, endpoint, action)
