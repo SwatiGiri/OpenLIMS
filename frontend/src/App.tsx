@@ -31,6 +31,7 @@ import {
   PanelLeft,
   RefreshCw,
   TestTubes,
+  Webhook,
   Users as UsersIcon,
   Workflow as WorkflowIcon,
   XCircle,
@@ -65,6 +66,7 @@ const Inventory = lazy(() =>
 const SignIn = lazy(() =>
   import('./SignIn').then((m) => ({ default: m.SignIn })),
 )
+const Integrations = lazy(() => import('./Integrations'))
 const Users = lazy(() => import('./Users').then((m) => ({ default: m.Users })))
 const WorkflowCatalog = lazy(() =>
   import('./Workflows').then((m) => ({ default: m.WorkflowCatalog })),
@@ -215,6 +217,7 @@ type NavItem = {
     | '/overview'
     | '/samples'
     | '/workflows'
+    | '/integrations'
     | '/users'
     | '/audit-log'
     | '/batches'
@@ -294,6 +297,7 @@ function Workspace({
     { to: '/inventory/instruments', name: 'Instruments', icon: Microscope },
     { to: '/inventory/reagents', name: 'Reagent lots', icon: Boxes },
   ]
+  if (admin) resources.push({ to: '/integrations', name: 'Integrations', icon: Webhook })
   if (admin) resources.push({ to: '/users', name: 'Users', icon: UsersIcon })
   if (!operator)
     resources.push({ to: '/audit-log', name: 'Audit log', icon: History })
@@ -395,6 +399,7 @@ function Workspace({
   )
   const independent =
     location.pathname.startsWith('/inventory') ||
+    location.pathname.startsWith('/integrations') ||
     location.pathname.startsWith('/users')
   const failure = independent
     ? null
@@ -600,6 +605,11 @@ export function WorkflowPage() {
     />
   )
 }
+export function IntegrationsPage() {
+  const { user } = useWorkspace()
+  return user.role === 'admin' ? <Integrations /> : <Denied />
+}
+
 export function AccountsPage() {
   const { user, refresh } = useWorkspace()
   const id = positiveId(useParams({ strict: false }).userId)

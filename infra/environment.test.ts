@@ -58,7 +58,7 @@ test("migration and API share an image but use separate credentials", () => {
   assert.doesNotMatch(migration.Command.at(-1), /--examples/);
   assert.deepEqual(
     api.Secrets.map((s: { Name: string }) => s.Name),
-    ["DB_PASSWORD"],
+    ["DB_PASSWORD", "OPENLIMS_WEBHOOK_KEY"],
   );
   assert.doesNotMatch(
     JSON.stringify(release.toJSON()),
@@ -80,6 +80,19 @@ test("migration and API share an image but use separate credentials", () => {
       DeploymentCircuitBreaker: { Rollback: true, Enable: true },
     },
   });
+});
+
+test("webhooks run separately with signing credentials and an error alarm", () => {
+  release.resourceCountIs("AWS::ECS::Service", 2);
+  release.hasResourceProperties("AWS::ECS::TaskDefinition", {
+    ContainerDefinitions: Match.arrayWith([Match.objectLike({
+      Command: ["python", "-m", "app.integrations.worker"],
+      HealthCheck: Match.objectLike({ Retries: 3 }),
+      Environment: Match.arrayWith([{Name: "DB_USER",Value:"openlims_delivery"}]),
+      Secrets: Match.arrayWith([Match.objectLike({ Name: "OPENLIMS_WEBHOOK_KEY" })]),
+    })]),
+  });
+  base.hasResourceProperties("AWS::CloudWatch::Alarm", { MetricName: "WebhookErrors", AlarmActions: [Match.objectLike({ Ref: Match.stringLikeRegexp("^WebhookAlerts") })] });
 });
 
 test("the optional staging hostname uses the existing zone and permits both origins", () => {
@@ -154,10 +167,19 @@ test("workspace deep links load the SPA without rewriting API or asset paths", (
   });
   const [routeFunction] = Object.values(base.findResources("AWS::CloudFront::Function"));
   const handler = new Function("event", routeFunction.Properties.FunctionCode + "\nreturn handler(event);");
-  for (const uri of ["/workflows/3/edit", "/batches/5/samples/7", "/login", "/inventory/reagents/12"]) {
+  for (const uri of ["/integrations", "/workflows/3/edit", "/batches/5/samples/7", "/login", "/inventory/reagents/12"]) {
     assert.equal(handler({ request: { uri } }).uri, "/index.html");
   }
   for (const uri of ["/api/samples", "/assets/index.js", "/samples/file.csv", "/mark.svg"]) {
     assert.equal(handler({ request: { uri } }).uri, uri);
   }
+});
+
+test("pausing staging disables ingress and tasks while preserving storage", () => {
+  const paused = environmentStacks("staging", new App(), "pl-123abc", "owner@example.org", undefined, undefined, true);
+  const infra = Template.fromStack(paused.base);
+  infra.hasResourceProperties("AWS::CloudFront::Distribution", { DistributionConfig: { Enabled: false } });
+  infra.hasResourceProperties("AWS::RDS::DBInstance", { DeletionProtection: true });
+  Template.fromStack(paused.web).resourcePropertiesCountIs("AWS::ECS::Service", { DesiredCount: 0 }, 2);
+  assert.throws(() => environmentStacks("production", new App(), "pl-123abc", "owner@example.org", undefined, undefined, true), /Only staging/);
 });

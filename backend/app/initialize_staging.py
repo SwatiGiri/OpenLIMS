@@ -31,6 +31,20 @@ def initialize() -> None:
                         sql.Literal(verifier)
                     )
                 )
+            if os.getenv("WEBHOOK_WORKER_PASSWORD"):
+                cursor.execute("SELECT 1 FROM pg_roles WHERE rolname='openlims_delivery'")
+                if not cursor.fetchone():
+                    verifier = cursor.connection.pgconn.encrypt_password(
+                        os.environ["WEBHOOK_WORKER_PASSWORD"].encode(), b"openlims_delivery", b"scram-sha-256"
+                    ).decode()
+                    cursor.execute(sql.SQL("CREATE ROLE openlims_delivery LOGIN PASSWORD {}").format(sql.Literal(verifier)))
+                cursor.execute("GRANT USAGE ON SCHEMA public TO openlims_delivery")
+                cursor.execute("GRANT SELECT ON webhook_endpoints, integration_events, webhook_deliveries TO openlims_delivery")
+                cursor.execute("GRANT UPDATE ON webhook_deliveries TO openlims_delivery")
+                # Row locking requires UPDATE privilege on at least one column.
+                cursor.execute("GRANT UPDATE (revision) ON webhook_endpoints TO openlims_delivery")
+                cursor.execute("GRANT INSERT ON webhook_delivery_attempts TO openlims_delivery")
+                cursor.execute("GRANT USAGE ON SEQUENCE webhook_delivery_attempts_id_seq TO openlims_delivery")
             cursor.execute("GRANT USAGE ON SCHEMA public TO openlims_app")
             cursor.execute(
                 "GRANT SELECT ON ALL TABLES IN SCHEMA public TO openlims_app"
@@ -41,6 +55,9 @@ def initialize() -> None:
             cursor.execute(
                 "GRANT UPDATE ON lab_users, samples, workflows, workflow_runs, reagent_lots, instruments TO openlims_app"
             )
+            cursor.execute("GRANT INSERT ON integration_events, webhook_audit, webhook_delivery_attempts TO openlims_app")
+            cursor.execute("GRANT INSERT, UPDATE ON webhook_endpoints, webhook_deliveries TO openlims_app")
+            cursor.execute("GRANT INSERT, DELETE ON webhook_subscriptions TO openlims_app")
             cursor.execute("GRANT DELETE ON auth_sessions TO openlims_app")
             cursor.execute("REVOKE ALL ON alembic_version FROM openlims_app")
             cursor.execute(

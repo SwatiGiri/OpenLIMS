@@ -21,6 +21,8 @@ import {
   aws_rds as rds,
   aws_secretsmanager as sm,
   aws_cloudwatch as cw,
+  aws_cloudwatch_actions as actions,
+  aws_sns as sns,
 } from "aws-cdk-lib";
 
 export function environmentStacks(
@@ -30,8 +32,10 @@ export function environmentStacks(
   email: string,
   routerSecret?: string,
   domain?: { zoneId: string; certificateArn: string },
+  paused = false,
 ) {
   const production = environment === "production";
+  if (production && paused) throw Error("Only staging can be paused");
   if (production && !domain) throw Error("Production requires a custom domain");
   const base = new Stack(app, production ? "OpenLimsProduction" : "OpenLimsStaging", {
     terminationProtection: production,
@@ -77,6 +81,7 @@ export function environmentStacks(
       generateSecretString: { passwordLength: 36, excludePunctuation: true },
     });
   const password = secret("AppPassword");
+  const workerPassword = secret("WebhookWorkerPassword");
   const admin = secret("InitialAdmin");
   const bucket = new s3.Bucket(base, "Site", {
     blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -110,6 +115,7 @@ export function environmentStacks(
       ),
       minimumProtocolVersion: cf.SecurityPolicyProtocol.TLS_V1_2_2021,
     }),
+    enabled: !paused,
     defaultRootObject: "index.html",
     defaultBehavior: {
       origin: origins.S3BucketOrigin.withOriginAccessControl(bucket),
@@ -119,7 +125,7 @@ export function environmentStacks(
           code: cf.FunctionCode.fromInline(`function handler(event) {
             var request = event.request;
             var section = request.uri.split('/')[1];
-            var pages = ['login','overview','audit-log','samples','batches','workflows','users','inventory'];
+            var pages = ['login','overview','audit-log','samples','batches','workflows','users','integrations','inventory'];
             if (pages.indexOf(section) !== -1 && request.uri.indexOf('.') === -1) {
               request.uri = '/index.html';
             }
@@ -195,6 +201,7 @@ export function environmentStacks(
     secrets: {
       DB_PASSWORD: ecs.Secret.fromSecretsManager(db.secret!, "password"),
       APP_PASSWORD: ecs.Secret.fromSecretsManager(password),
+      WEBHOOK_WORKER_PASSWORD: ecs.Secret.fromSecretsManager(workerPassword),
       ADMIN_PASSWORD: ecs.Secret.fromSecretsManager(admin),
     },
   });
@@ -213,8 +220,15 @@ export function environmentStacks(
     cpu: 512,
     memoryLimitMiB: 1024,
   });
-  const secrets: Record<string, ecs.Secret> = {
+  const signingKey = new sm.Secret(base, "WebhookKey", {
+    generateSecretString: { passwordLength: 64, excludePunctuation: true },
+  });
+  const workerSecrets = {
     DB_PASSWORD: ecs.Secret.fromSecretsManager(password),
+    OPENLIMS_WEBHOOK_KEY: ecs.Secret.fromSecretsManager(signingKey),
+  };
+  const secrets: Record<string, ecs.Secret> = {
+    ...workerSecrets,
   };
   if (routerSecret)
     secrets.OPENROUTER_API_KEY = ecs.Secret.fromSecretsManager(
@@ -235,7 +249,7 @@ export function environmentStacks(
   const service = new ecs.CfnService(web, "Service", {
     cluster: cluster.clusterArn,
     launchType: "FARGATE",
-    desiredCount: 1,
+    desiredCount: paused ? 0 : 1,
     taskDefinition: api.taskDefinitionArn,
     deploymentConfiguration: {
       deploymentCircuitBreaker: { enable: true, rollback: true },
@@ -256,6 +270,46 @@ export function environmentStacks(
       },
     ],
   });
+  const worker = new ecs.FargateTaskDefinition(web, "WebhookWorker", {
+    cpu: 256, memoryLimitMiB: 512,
+  });
+  worker.addContainer("Deliver", {
+    image: image(),
+    environment: { ...database, DB_USER: "openlims_delivery" },
+    secrets: { ...workerSecrets, DB_PASSWORD: ecs.Secret.fromSecretsManager(workerPassword) },
+    healthCheck: {
+      command: ["CMD", "python", "-c", "from pathlib import Path; import time,sys; sys.exit(time.time()-Path('/tmp/openlims-worker-ready').stat().st_mtime > 60)"],
+      interval: Duration.seconds(20),
+      timeout: Duration.seconds(5),
+      startPeriod: Duration.seconds(30),
+      retries: 3,
+    },
+    command: ["python", "-m", "app.integrations.worker"],
+    logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: "webhooks" }),
+  });
+  new ecs.CfnService(web, "WebhookService", {
+    cluster: cluster.clusterArn,
+    launchType: "FARGATE",
+    desiredCount: paused ? 0 : 1,
+    taskDefinition: worker.taskDefinitionArn,
+    deploymentConfiguration: service.deploymentConfiguration,
+    networkConfiguration: service.networkConfiguration,
+  });
+  const failures = new logs.MetricFilter(base, "WebhookErrors", {
+    logGroup,
+    filterPattern: logs.FilterPattern.anyTerm("webhook_dead_letter", "webhook_worker_error"),
+    metricNamespace: "OpenLIMS/" + environment,
+    metricName: "WebhookErrors",
+    metricValue: "1",
+  });
+  const alerts = new sns.Topic(base, "WebhookAlerts", { enforceSSL: true });
+  new CfnOutput(base, "WebhookAlertTopic", { value: alerts.topicArn });
+  const webhookAlarm = new cw.Alarm(base, "WebhookFailures", {
+    metric: failures.metric({ statistic: "Sum", period: Duration.minutes(5) }),
+    threshold: 1, evaluationPeriods: 1,
+    treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+  });
+  webhookAlarm.addAlarmAction(new actions.SnsAction(alerts));
   const site = new deploy.BucketDeployment(web, "Publish", {
     sources: [
       deploy.Source.asset(resolve(import.meta.dirname, "../frontend/dist")),
