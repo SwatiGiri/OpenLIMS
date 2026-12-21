@@ -1,0 +1,39 @@
+{
+  "code": "hamilton-simulation",
+  "name": "Hamilton simulation",
+  "description": "Reconcile synthetic instrument reports and review exceptions.",
+  "statechart": {
+    "states": {
+      "awaiting": {
+        "initial": true,
+        "transitions": [
+          {"event": "success", "target": "review"},
+          {"event": "exception", "target": "investigation"}
+        ]
+      },
+      "investigation": {
+        "transitions": [
+          {"event": "retry", "target": "awaiting"},
+          {"event": "reject", "target": "failed"}
+        ]
+      },
+      "review": {"transitions": [{"event": "approve", "target": "complete"}, {"event": "reject", "target": "failed"}]},
+      "complete": {"final": true},
+      "failed": {"final": true}
+    }
+  },
+  "steps": {
+    "awaiting": {
+      "label": "Awaiting instrument report",
+      "status": "in-progress",
+      "instrument_type": "Liquid handler",
+      "protocol": "Synthetic v1",
+      "success_step": "review",
+      "exception_step": "investigation"
+    },
+    "investigation": {"label": "Investigate exception", "status": "in-progress"},
+    "review": {"label": "Review results", "status": "in-progress"},
+    "complete": {"label": "Completed", "status": "completed"},
+    "failed": {"label": "Failed", "status": "failed"}
+  }
+}

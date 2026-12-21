@@ -39,7 +39,7 @@ aws ecs describe-tasks --cluster "$cluster" --tasks "$task" | jq -e '.tasks[0].c
 url=$(output Url)
 curl --retry 6 --retry-all-errors -fsS "$url/api/health" | jq -e '.status=="ok"'
 curl --retry 6 --retry-all-errors -fsS "$url/" | grep -q 'id="root"'
-for route in webhooks webhooks/deliveries reports/activity reports/audit; do
+for route in instrument-runs inbound/v1/worklists webhooks webhooks/deliveries reports/activity reports/audit; do
   code=$(curl --retry 3 --max-time 20 -sS -o /dev/null -w '%{http_code}' "$url/api/$route")
   [[ "$code" == 401 ]] || { echo "Expected unauthenticated /api/$route to return 401, got $code" >&2; exit 1; }
 done

@@ -220,6 +220,7 @@ type NavItem = {
     | '/integrations'
     | '/users'
     | '/audit-log'
+    | '/instrument-runs'
     | '/batches'
     | '/inventory/instruments'
     | '/inventory/reagents'
@@ -294,6 +295,7 @@ function Workspace({
   ]
   if (operator) links.unshift(...links.splice(1, 1))
   const resources: NavItem[] = [
+    { to: '/instrument-runs', name: 'Instrument runs', icon: Activity },
     { to: '/inventory/instruments', name: 'Instruments', icon: Microscope },
     { to: '/inventory/reagents', name: 'Reagent lots', icon: Boxes },
   ]

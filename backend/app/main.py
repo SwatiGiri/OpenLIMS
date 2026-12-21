@@ -23,6 +23,7 @@ from .auth import Admin, CurrentUser, LabOperator
 from .db import Database
 from .integrations import events
 from .integrations.api import router as webhook_router
+from .integrations.inbound.api import router as inbound_router
 from .models import Sample, Workflow, WorkflowEvent, WorkflowRun
 from .schemas import (
     SampleCreate,
@@ -39,6 +40,7 @@ from .workflow import StaleRunError, advance_workflow, assign_workflow
 app = FastAPI(title="OpenLIMS")
 app.include_router(auth.router)
 app.include_router(webhook_router)
+app.include_router(inbound_router)
 app.include_router(batches.router)
 app.include_router(sample_import.router)
 app.include_router(admin.router)
@@ -68,6 +70,10 @@ async def protect_browser_requests(request: Request, call_next):
     if (
         request.method not in {"GET", "HEAD", "OPTIONS"}
         and request.headers.get("origin") not in origins
+        and not (
+            request.url.path.startswith("/api/inbound/v1/")
+            and "origin" not in request.headers
+        )
     ):
         response = JSONResponse(
             {"detail": "This request must come from the OpenLIMS workspace."},
@@ -99,7 +105,11 @@ def health(session: Database) -> dict[str, str]:
 
 
 def sample_view(sample: Sample, last_event_at: datetime | None = None) -> SampleView:
-    step = sample.run.workflow.step_details[sample.run.current_step] if sample.run else None
+    step = (
+        sample.run.workflow.step_details[sample.run.current_step]
+        if sample.run
+        else None
+    )
     return SampleView(
         id=sample.id,
         accession=sample.accession,
@@ -118,7 +128,10 @@ def sample_view(sample: Sample, last_event_at: datetime | None = None) -> Sample
 def sample_detail(sample: Sample) -> SampleDetail:
     return SampleDetail(
         **sample_view(
-            sample, sample.run.events[-1].occurred_at if sample.run and sample.run.events else None
+            sample,
+            sample.run.events[-1].occurred_at
+            if sample.run and sample.run.events
+            else None,
         ).model_dump(),
         received_by=sample.received_by,
         run=sample.run,
@@ -167,6 +180,16 @@ def publish_workflow_requirements(
             raise HTTPException(
                 422, "Requirements can only be set on steps that can be processed."
             )
+        try:
+            requirements.validate_routing(
+                {
+                    target
+                    for target in workflow.steps[step_id]["next"]
+                    if steps[target]["status"] == "in-progress"
+                }
+            )
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
         if StepRequirements.model_validate(step) != requirements:
             steps[step_id] = {**step, **requirements.model_dump()}
     if steps == workflow.step_details:
@@ -246,7 +269,9 @@ def start_run(
     if workflow is None:
         raise HTTPException(404, "Workflow not found.")
     if not workflow.active:
-        raise HTTPException(409, "This workflow is inactive. Choose an active workflow.")
+        raise HTTPException(
+            409, "This workflow is inactive. Choose an active workflow."
+        )
 
     session.add(assign_workflow(sample, workflow, actor))
     session.flush()

@@ -40,6 +40,7 @@ jobs:
           OPENLIMS_WEBHOOK_KEY: disposable-webhook-key-only-for-ci-testing
           WEBHOOK_WORKER_PASSWORD: disposable-worker
           OPENLIMS_WEBHOOK_CI: "1"
+          OPENLIMS_INBOUND_CI: "1"
           OPENLIMS_DEMO_MODE: '1'
           OPENLIMS_TEST_URL: http://127.0.0.1:55982
           OPENLIMS_ORIGIN: http://127.0.0.1:55982
@@ -63,5 +64,5 @@ jobs:
           trap 'kill "$web" "$server" || true' EXIT
           export OPENLIMS_TEST_URL=http://127.0.0.1:5173 OPENLIMS_BROWSER_CHANNEL=chrome
           curl --retry 10 --retry-connrefused -fsS "$OPENLIMS_TEST_URL/api/health"
-          node --test --test-name-pattern='admin can open webhook subscriptions' tests/workspace.test.mjs
+          node --test --test-name-pattern='admin can open webhook subscriptions|instrument run workspace' tests/workspace.test.mjs
       - run: docker build backend

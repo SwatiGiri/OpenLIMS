@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hamilton simulator · OpenLIMS</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f5f7fa;
+      color: #172f3a;
+      font:
+        14px/1.5 -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        sans-serif;
+    }
+    header {
+      background: #12343e;
+      color: white;
+    }
+    header > div,
+    main {
+      max-width: 1100px;
+      margin: auto;
+      padding: 18px 4vw;
+    }
+    header > div,
+    .row,
+    .between,
+    nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .between,
+    header > div {
+      justify-content: space-between;
+    }
+    header a {
+      color: white;
+      text-decoration: none;
+      font-weight: 500;
+    }
+    header b {
+      font-size: 18px;
+      letter-spacing: -0.5px;
+    }
+    header span {
+      font-size: 12px;
+      color: #b1e8dc;
+      padding-left: 10px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(24px, 4vw, 32px);
+      letter-spacing: -1px;
+    }
+    h2 {
+      font-size: 18px;
+      letter-spacing: -0.35px;
+    }
+    main {
+      padding-top: 30px;
+      padding-bottom: 70px;
+    }
+    p,
+    small {
+      color: #536876;
+    }
+    small {
+      font-size: 12px;
+    }
+    section,
+    dialog {
+      background: white;
+      border: 1px solid #dce4e9;
+      box-shadow: 0 2px 4px #14364d05;
+      border-radius: 16px;
+      padding: 22px;
+      margin-top: 20px;
+      min-width: 0;
+    }
+    button,
+    select {
+      font: inherit;
+      font-weight: 550;
+      padding: 10px 15px;
+      background: white;
+      border: 1px solid #ccd8dd;
+      border-radius: 9px;
+      color: inherit;
+      cursor: pointer;
+    }
+    button:disabled {
+      cursor: default;
+      opacity: 0.55;
+    }
+    button:not(:disabled):hover {
+      filter: brightness(0.95);
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 3px solid #479ade;
+      outline-offset: 2px;
+    }
+    button.primary {
+      color: white;
+      background: #007567;
+      border-color: #007567;
+    }
+    select {
+      width: 100%;
+      margin-top: 5px;
+    }
+    label {
+      flex: 1;
+      min-width: 150px;
+      font-weight: 600;
+      font-size: 13px;
+    }
+    #controls {
+      align-items: end;
+    }
+    #info {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 14px;
+      margin-top: 20px;
+    }
+    #info strong {
+      display: block;
+      overflow-wrap: anywhere;
+    }
+    #plate {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 6px;
+      padding: 14px;
+      background: #f2f6f8;
+      border: 1px solid #e3eaee;
+      border-radius: 14px;
+      margin: 18px 0;
+    }
+    .well {
+      border: 0;
+      background: transparent;
+      padding: 4px 1px;
+      min-width: 0;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .well:before,
+    .dot {
+      display: block;
+      content: '';
+      background: #c7eee2;
+      border: 1px solid #62b6a0;
+      border-radius: 50%;
+      margin: 0 auto 5px;
+      width: min(90%, 42px);
+      aspect-ratio: 1;
+    }
+    .well:before {
+      content: '✓';
+      color: #00644f;
+      display: grid;
+      place-items: center;
+      font-weight: bold;
+      font-size: 16px;
+    }
+    .well.bad:before,
+    .dot.bad {
+      background: #ffe1dc;
+      border-color: #e56b60;
+      color: #ac3029;
+      content: '×';
+    }
+    .well.empty:before,
+    .dot.empty {
+      background: #e0e7eb;
+      border-color: #d1dce2;
+      color: #81949f;
+      content: '';
+    }
+    .well:disabled {
+      opacity: 1;
+    }
+    .well.empty {
+      color: #80939f;
+    }
+    .dot {
+      display: inline-block;
+      width: 12px;
+      margin: 0 4px 0 0;
+      vertical-align: -1px;
+    }
+    #status {
+      color: #046658;
+      background: #e3f5ee;
+      padding: 5px 12px;
+      border-radius: 20px;
+      font-weight: 600;
+    }
+    #detail {
+      min-height: 24px;
+      overflow-wrap: anywhere;
+    }
+    #failures {
+      margin: 14px 0;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .chip {
+      font-size: 13px;
+      color: #97251d;
+      background: #fff0ea;
+      border-radius: 6px;
+      padding: 5px 9px;
+      overflow-wrap: anywhere;
+    }
+    footer {
+      border-top: 1px solid #e3e9ed;
+      padding-top: 18px;
+      margin-top: 18px;
+    }
+    #counts {
+      font-size: 16px;
+    }
+    #message {
+      margin-top: 14px;
+      color: #9d3024;
+    }
+    dialog {
+      margin: auto;
+      max-width: min(425px, 92vw);
+      color: inherit;
+    }
+    dialog p {
+      margin: 14px 0 22px;
+    }
+    dialog::backdrop {
+      background: #122e3b66;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    #history {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    #history button {
+      padding: 6px 12px;
+    }
+    @media (max-width: 680px) {
+      #plate {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        padding: 9px;
+        gap: 4px;
+      }
+      section {
+        padding: 15px;
+      }
+      header > div {
+        padding: 12px 4vw;
+      }
+      header span {
+        display: none;
+      }
+      .row {
+        gap: 8px;
+      }
+      .well:before {
+        font-size: 13px;
+      }
+      footer button.primary {
+        flex: 1;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <b>OpenLIMS <span>LOCAL SIMULATION</span></b
+      ><a href="__WORKSPACE__/instrument-runs" target="_blank" rel="noopener"
+        >Open instrument runs ↗</a
+      >
+    </div>
+  </header>
+  <main>
+    <div class="between">
+      <h1>Hamilton simulator</h1>
+      <span id="status">Connecting…</span>
+    </div>
+    <p>Choose a worklist and simulate results for synthetic samples.</p>
+    <section>
+      <div id="controls" class="row">
+        <label
+          >Pending worklists<select
+            id="list"
+            aria-label="Pending worklists"
+          ></select></label
+        ><button id="refresh">↻ Refresh</button>
+      </div>
+      <div id="info"></div>
+      <p id="message" role="alert"></p>
+    </section>
+    <section id="board" hidden>
+      <div class="between">
+        <h2 id="title"></h2>
+        <button id="clear">Reset to all passed</button>
+      </div>
+      <p id="instruction"></p>
+      <div id="plate"></div>
+      <div class="between">
+        <div class="row">
+          <span><i class="dot"></i>Passed</span
+          ><span><i class="dot bad"></i>Failed</span
+          ><span><i class="dot empty"></i>Empty</span>
+        </div>
+        <small id="detail"></small>
+      </div>
+      <div id="failures"></div>
+      <footer class="between">
+        <strong id="counts" aria-live="polite"></strong>
+        <nav>
+          <button id="abort">Simulate abort</button
+          ><button id="submit" class="primary">Run simulation</button>
+        </nav>
+      </footer>
+      <p id="result" role="status"></p>
+    </section>
+    <section id="recent" hidden>
+      <h2>Recent submissions</h2>
+      <div id="history"></div>
+    </section>
+    <dialog id="confirm">
+      <h2 id="confirmTitle"></h2>
+      <p id="summary"></p>
+      <nav>
+        <button id="cancel">Go back</button
+        ><button class="primary" id="send">Send to OpenLIMS</button>
+      </nav>
+    </dialog>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id)
+    let job = null,
+      failed = new Set(),
+      mode,
+      timer,
+      version = 0,
+      busy = false
+    async function api(path, body) {
+      const res = await fetch('/worklists' + path, {
+        headers: { 'X-Simulator': '1', 'Content-Type': 'application/json' },
+        method: body ? 'POST' : 'GET',
+        body: body ? JSON.stringify(body) : undefined,
+      })
+      const data = await res.json()
+      if (!res.ok) throw Error(data.error)
+      return data
+    }
+    function showError(e) {
+      $('message').textContent = e.message || 'Refresh to reconnect.'
+    }
+    function item(tag, text, cls) {
+      const e = document.createElement(tag)
+      e.textContent = text
+      if (cls) e.className = cls
+      return e
+    }
+    function count() {
+      const bad = job.items.filter((i) => failed.has(i.well))
+      $('counts').textContent =
+        job.items.length - bad.length + ' passed · ' + bad.length + ' failed'
+      $('failures').replaceChildren(
+        ...bad.map((i) => item('span', i.well + ' · ' + i.accession, 'chip')),
+      )
+      $('clear').disabled = !bad.length
+    }
+    function render(data) {
+      job = data
+      const delivery = job.delivery,
+        locked = !!delivery,
+        aborted = delivery?.kind.endsWith('aborted')
+      const finished = [
+        'partial',
+        'completed',
+        'aborted',
+        'cancelled',
+        'failed',
+        'review',
+      ].includes(job.status)
+      failed = new Set(delivery?.failed || [])
+      $('board').hidden = false
+      $('info').replaceChildren()
+      for (const [key, val] of Object.entries({
+        Worklist: 'WL-' + job.id,
+        'Source plate': job.plates.source,
+        'Destination plate': job.plates.destination,
+        Protocol: job.protocol,
+      })) {
+        const d = item('div', '')
+        d.append(item('small', key), item('strong', val))
+        $('info').append(d)
+      }
+      $('title').textContent =
+        'Plate preview · ' + job.items.length + ' samples'
+      $('instruction').textContent = locked
+        ? 'Submitted simulation · ' + delivery.run
+        : 'Select a well to mark it failed. Select it again to undo.'
+      $('detail').textContent = ''
+      $('plate').replaceChildren()
+      const rows = Math.ceil(job.items.length / 12)
+      for (let n = 0; n < rows * 12; n++) {
+        const pos =
+          'ABCDEFGH'[Math.floor(n / 12)] + String((n % 12) + 1).padStart(2, '0')
+        const i = job.items.find((x) => x.well === pos)
+        const b = item('button', pos, 'well')
+        b.disabled = !i || locked
+        if (!i || aborted) b.classList.add('empty')
+        if (i) {
+          const hint = () => {
+            $('detail').textContent = pos + ' · ' + i.accession
+          }
+          const update = () => {
+            const bad = failed.has(pos)
+            b.classList.toggle('bad', bad)
+            b.setAttribute('aria-pressed', String(bad))
+            b.setAttribute(
+              'aria-label',
+              pos +
+                ' ' +
+                i.accession +
+                (aborted ? ' aborted' : bad ? ' failed' : ' passed'),
+            )
+          }
+          b.title = i.accession
+          b.onmouseenter = hint
+          b.onfocus = hint
+          b.onclick = () => {
+            if (failed.has(pos)) failed.delete(pos)
+            else failed.add(pos)
+            update()
+            hint()
+            count()
+          }
+          update()
+        }
+        $('plate').append(b)
+      }
+      count()
+      $('clear').hidden = $('abort').hidden = locked
+      $('submit').hidden = locked && (finished || delivery.sent === 2)
+      $('submit').textContent = locked ? 'Retry delivery' : 'Run simulation'
+      $('result').textContent = ''
+      if (aborted) $('counts').textContent = 'Abort requested'
+      if (locked) {
+        const sent = delivery.sent === 2
+        $('result').textContent = finished
+          ? 'OpenLIMS status · ' + job.status + ' · WL-' + job.id
+          : sent
+            ? 'Reports received. Waiting for OpenLIMS to process them…'
+            : 'Delivery incomplete. Retry to send the saved reports.'
+        if (finished)
+          $('counts').textContent =
+            job.items.filter((i) => i.status === 'SUCCESS').length +
+            ' successful · ' +
+            job.items.filter((i) => i.status === 'FAILED').length +
+            ' failed · ' +
+            job.items.filter((i) => !['SUCCESS', 'FAILED'].includes(i.status))
+              .length +
+            ' other'
+        if (!finished && sent)
+          timer = setTimeout(() => load(job.id, true), 2000)
+      }
+    }
+    async function load(id, poll = false) {
+      const v = ++version
+      clearTimeout(timer)
+      if (!poll) {
+        $('board').hidden = true
+        $('info').replaceChildren()
+        $('message').textContent = ''
+        job = null
+      }
+      if (!id) return
+      try {
+        const data = await api('/' + id)
+        if (v === version) render(data)
+      } catch (e) {
+        if (v === version) showError(e)
+      }
+    }
+    function history(ids) {
+      $('recent').hidden = !ids.length
+      $('history').replaceChildren(
+        ...ids.map((id) => {
+          const b = item('button', 'WL-' + id)
+          b.onclick = () => {
+            if (!busy) {
+              $('list').value = ''
+              load(id)
+            }
+          }
+          return b
+        }),
+      )
+    }
+    async function refresh(preferred) {
+      if (busy) return
+      const v = ++version
+      clearTimeout(timer)
+      $('refresh').disabled = true
+      $('list').disabled = true
+      $('message').textContent = ''
+      try {
+        const data = await api('')
+        if (v !== version) return
+        $('status').textContent = '● ' + data.instrument + ' connected'
+        const list = $('list')
+        list.replaceChildren(
+          new Option(
+            data.pending.length ? 'Choose a worklist' : 'No pending worklists',
+            '',
+          ),
+          ...data.pending.map((id) => new Option('WL-' + id, id)),
+        )
+        history(data.recent)
+        const id = preferred || data.pending[0] || data.recent[0]
+        list.value = String(id || '')
+        if (!id)
+          $('message').textContent =
+            'Create a worklist in OpenLIMS, then refresh here.'
+        await load(id)
+      } catch (e) {
+        $('status').textContent = 'Disconnected'
+        showError(e)
+      } finally {
+        $('refresh').disabled = false
+        $('list').disabled = false
+      }
+    }
+    $('list').onchange = () => load($('list').value)
+    $('refresh').onclick = () => refresh()
+    $('clear').onclick = () => render(job)
+    function confirmRun(kind) {
+      mode = kind
+      $('confirmTitle').textContent = 'Submit WL-' + job.id + '?'
+      $('summary').textContent =
+        (kind === 'aborted'
+          ? 'Simulate an aborted run. No sample results will be sent.'
+          : $('counts').textContent +
+            (failed.size ? ' (' + [...failed].sort().join(', ') + ')' : '') +
+            '.') + ' This updates the local demo once.'
+      $('confirm').showModal()
+    }
+    $('abort').onclick = () => confirmRun('aborted')
+    $('submit').onclick = () =>
+      job.delivery ? send(true) : confirmRun('completed')
+    $('cancel').onclick = () => $('confirm').close()
+    $('send').onclick = () => send(false)
+    async function send(retry) {
+      if (busy) return
+      busy = true
+      $('confirm').close()
+      const id = job.id
+      $('board').inert = true
+      $('list').disabled = $('refresh').disabled = true
+      $('result').textContent = 'Sending reports…'
+      $('message').textContent = ''
+      try {
+        const data = await api(
+          '/' + id + (retry ? '/retry' : ''),
+          retry ? {} : { mode, failed: mode === 'aborted' ? [] : [...failed] },
+        )
+        render(data)
+        const lists = await api('')
+        history(lists.recent)
+        for (const o of [...$('list').options])
+          if (o.value === String(id)) o.remove()
+        $('list').value = ''
+      } catch (e) {
+        $('result').textContent = ''
+        showError(e)
+      } finally {
+        busy = false
+        $('board').inert = false
+        $('list').disabled = $('refresh').disabled = false
+      }
+    }
+    refresh()
+  </script>
+</html>

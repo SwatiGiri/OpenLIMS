@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, RefreshCw } from 'lucide-react'
@@ -104,7 +105,7 @@ export default function Integrations() {
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 className="text-[26px] font-semibold tracking-tight">Integrations</h1>
-        <p className="text-muted-foreground">Send signed webhooks when laboratory records change.</p>
+        <p className="text-muted-foreground">Outbound webhooks · <Link className="text-primary underline" to="/instrument-runs">Manage inbound sources and runs</Link></p>
       </div>
       <Button disabled={busy || !types.data} onClick={() => { fail(''); edit('new') }}><Plus />Add endpoint</Button>
     </header>

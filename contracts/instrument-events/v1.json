@@ -1,0 +1,147 @@
+{
+  "$defs": {
+    "Report": {
+      "additionalProperties": false,
+      "properties": {
+        "worklist_item_id": {
+          "exclusiveMinimum": 0,
+          "title": "Worklist Item Id",
+          "type": "integer"
+        },
+        "sample_id": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Sample Id",
+          "type": "string"
+        },
+        "well": {
+          "pattern": "^[A-H](0[1-9]|1[0-2])$",
+          "title": "Well",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "SUCCESS",
+            "FAILED"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "error_message": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Error Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "worklist_item_id",
+        "sample_id",
+        "well",
+        "status"
+      ],
+      "title": "Report",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "event_type": {
+      "enum": [
+        "instrument.run.started",
+        "instrument.run.paused",
+        "instrument.run.resumed",
+        "instrument.run.completed",
+        "instrument.run.aborted",
+        "instrument.run.failed",
+        "instrument.error"
+      ],
+      "title": "Event Type",
+      "type": "string"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "instrument_id": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Instrument Id",
+      "type": "string"
+    },
+    "worklist_id": {
+      "exclusiveMinimum": 0,
+      "title": "Worklist Id",
+      "type": "integer"
+    },
+    "run_id": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Run Id",
+      "type": "string"
+    },
+    "protocol": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Protocol",
+      "type": "string"
+    },
+    "source_plate": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Source Plate",
+      "type": "string"
+    },
+    "destination_plate": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Destination Plate",
+      "type": "string"
+    },
+    "operator": {
+      "default": "",
+      "maxLength": 100,
+      "title": "Operator",
+      "type": "string"
+    },
+    "results": {
+      "items": {
+        "$ref": "#/$defs/Report"
+      },
+      "maxItems": 96,
+      "title": "Results",
+      "type": "array"
+    },
+    "message": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Message",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "event_id",
+    "event_type",
+    "occurred_at",
+    "instrument_id",
+    "worklist_id",
+    "run_id",
+    "protocol",
+    "source_plate",
+    "destination_plate"
+  ],
+  "title": "Event",
+  "type": "object"
+}

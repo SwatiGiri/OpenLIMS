@@ -149,3 +149,7 @@ The landing page at `frontend/site` shares the application's brand, type and ReU
 From `frontend/`, run `npm ci` and `npm run site` to preview the homepage. Append `?view=journal` or `?view=tour` for the alternative designs. Run `npm run build:site` to generate the static files in `site-dist/`. Serve this directory at the root of a dedicated static host. The main application deployment publishes only `dist/`.
 
 To test the built site, serve `site-dist/` on a local port, for example with `python3 -m http.server 5199 --bind 127.0.0.1 --directory site-dist`. With Playwright Chromium installed, run `OPENLIMS_SITE_TEST_URL=http://127.0.0.1:5199 node --test tests/site.test.mjs` from `frontend/`.
+
+## Inbound instrument simulation
+
+Open **Instrument runs** for source registration, batch worklists, reports, plate maps and exceptions. See the [Hamilton simulator walkthrough](docs/hamilton.md) for the synthetic workflow, relay, event contract and verification instructions. The simulation uses fictional reports and has no equipment driver.
