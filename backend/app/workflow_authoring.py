@@ -21,6 +21,7 @@ from statemachine.exceptions import InvalidDefinition
 
 from .auth import Admin
 from .db import Database
+from .integrations import events
 from .models import Workflow
 from .schemas import InventoryType, WorkflowView
 from .state_machine import compile_chart, move_state
@@ -599,6 +600,7 @@ def save_definition(
         )
         raise HTTPException(409, conflict)
 
+    events.definition(session, workflow)
     result = WorkflowView.model_validate(workflow)
     session.commit()
     return result
@@ -631,11 +633,14 @@ def set_workflow_availability(
     workflow_id: int, body: AvailabilityRequest, _admin: Admin, session: Database
 ) -> WorkflowView:
     workflow = editable_workflow(workflow_id, session, lock=True)
+    if workflow.active == body.active:
+        return WorkflowView.model_validate(workflow)
     session.execute(
         update(Workflow)
         .where(Workflow.code == workflow.code)
         .values(active=body.active)
     )
+    events.definition(session, workflow, availability=True)
     result = WorkflowView.model_validate(workflow)
     session.commit()
     return result

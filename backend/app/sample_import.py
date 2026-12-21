@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .auth import LabOperator
 from .db import Database
+from .integrations import events
 from .models import Sample
 from .schemas import SampleCreate, SampleView
 
@@ -191,5 +192,6 @@ def register_many(
         )
         for item in created
     ]
+    events.publish(session, *(events.registration(item) for item in created))
     session.commit()
     return result

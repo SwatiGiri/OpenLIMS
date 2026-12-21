@@ -134,6 +134,10 @@ OPENLIMS_TEST_URL=http://127.0.0.1:5173 python -m unittest discover -s tests
 
 The local browser origins on ports 5173 and 8000 are enabled when `OPENLIMS_DEMO_MODE=1`. For command-line write requests against the local API, include an `Origin` header matching the address you use.
 
+## Outbound webhooks
+
+Administrators can open [Integrations](http://localhost:5173/integrations) to subscribe an application to sample, workflow and batch events. Compose runs the delivery worker and persists its signing key in a separate volume. Start with synthetic data and an approved receiver. See the [receiver and operations guide](docs/webhooks.md) for payloads, verification, retries and deployment.
+
 ## AWS deployments
 
 Use [Deploy OpenLIMS](https://github.com/SwatiGiri/OpenLIMS/actions/workflows/deploy.yml) on main to manually release [staging](https://staging.openlims.dev) or [production](https://app.openlims.dev). Pushes and pull requests run checks only. See the [CDK setup and operations guide](infra/README.md) for configuration, administrator access and recovery. Docker Compose remains the local demo environment.

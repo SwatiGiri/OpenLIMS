@@ -5,6 +5,7 @@ from sqlalchemy.orm import selectinload
 
 from .auth import CurrentUser, LabOperator
 from .db import Database
+from .integrations import events
 from .models import Batch, BatchMember, Sample
 from .schemas import BatchCreate, BatchView
 
@@ -65,5 +66,6 @@ def create_batch(body: BatchCreate, session: Database, actor: LabOperator) -> Ba
     session.add_all(BatchMember(batch_id=batch_id, sample_id=s.id) for s in samples)
     session.flush()
     result = batch_view(session.get(Batch, batch_id))
+    events.batch_created(session, result, samples[0].run.workflow)
     session.commit()
     return result

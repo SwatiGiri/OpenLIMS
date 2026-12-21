@@ -21,6 +21,8 @@ import {
   aws_rds as rds,
   aws_secretsmanager as sm,
   aws_cloudwatch as cw,
+  aws_cloudwatch_actions as actions,
+  aws_sns as sns,
 } from "aws-cdk-lib";
 
 export function environmentStacks(
@@ -119,7 +121,7 @@ export function environmentStacks(
           code: cf.FunctionCode.fromInline(`function handler(event) {
             var request = event.request;
             var section = request.uri.split('/')[1];
-            var pages = ['login','overview','audit-log','samples','batches','workflows','users','inventory'];
+            var pages = ['login','overview','audit-log','samples','batches','workflows','users','integrations','inventory'];
             if (pages.indexOf(section) !== -1 && request.uri.indexOf('.') === -1) {
               request.uri = '/index.html';
             }
@@ -213,8 +215,15 @@ export function environmentStacks(
     cpu: 512,
     memoryLimitMiB: 1024,
   });
-  const secrets: Record<string, ecs.Secret> = {
+  const signingKey = new sm.Secret(base, "WebhookKey", {
+    generateSecretString: { passwordLength: 64, excludePunctuation: true },
+  });
+  const workerSecrets = {
     DB_PASSWORD: ecs.Secret.fromSecretsManager(password),
+    OPENLIMS_WEBHOOK_KEY: ecs.Secret.fromSecretsManager(signingKey),
+  };
+  const secrets: Record<string, ecs.Secret> = {
+    ...workerSecrets,
   };
   if (routerSecret)
     secrets.OPENROUTER_API_KEY = ecs.Secret.fromSecretsManager(
@@ -256,6 +265,39 @@ export function environmentStacks(
       },
     ],
   });
+  const worker = new ecs.FargateTaskDefinition(web, "WebhookWorker", {
+    cpu: 256, memoryLimitMiB: 512,
+  });
+  worker.addContainer("Deliver", {
+    image: image(),
+    environment: { ...database, DB_USER: "openlims_app" },
+    secrets: workerSecrets,
+    command: ["python", "-m", "app.integrations.worker"],
+    logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: "webhooks" }),
+  });
+  new ecs.CfnService(web, "WebhookService", {
+    cluster: cluster.clusterArn,
+    launchType: "FARGATE",
+    desiredCount: 1,
+    taskDefinition: worker.taskDefinitionArn,
+    deploymentConfiguration: service.deploymentConfiguration,
+    networkConfiguration: service.networkConfiguration,
+  });
+  const failures = new logs.MetricFilter(base, "WebhookErrors", {
+    logGroup,
+    filterPattern: logs.FilterPattern.anyTerm("webhook_dead_letter", "webhook_worker_error"),
+    metricNamespace: "OpenLIMS/" + environment,
+    metricName: "WebhookErrors",
+    metricValue: "1",
+  });
+  const alerts = new sns.Topic(base, "WebhookAlerts", { enforceSSL: true });
+  new CfnOutput(base, "WebhookAlertTopic", { value: alerts.topicArn });
+  const webhookAlarm = new cw.Alarm(base, "WebhookFailures", {
+    metric: failures.metric({ statistic: "Sum", period: Duration.minutes(5) }),
+    threshold: 1, evaluationPeriods: 1,
+    treatMissingData: cw.TreatMissingData.NOT_BREACHING,
+  });
+  webhookAlarm.addAlarmAction(new actions.SnsAction(alerts));
   const site = new deploy.BucketDeployment(web, "Publish", {
     sources: [
       deploy.Source.asset(resolve(import.meta.dirname, "../frontend/dist")),

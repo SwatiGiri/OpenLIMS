@@ -11,6 +11,7 @@ import {
   WorkflowPage,
   InventoryPage,
   AccountsPage,
+  IntegrationsPage,
 } from './App'
 import { validateSampleSearch, validDate } from './sampleFilters'
 import { BatchIndex } from './Batches'
@@ -33,7 +34,7 @@ const login = createRoute({
   validateSearch: (raw): { next?: string } => ({
     next:
       typeof raw.next === 'string' &&
-      /^\/(samples|batches|workflows|overview|audit-log|inventory|users)([/?]|$)/.test(
+      /^\/(samples|batches|workflows|overview|audit-log|inventory|users|integrations)([/?]|$)/.test(
         raw.next,
       )
         ? raw.next
@@ -88,6 +89,11 @@ const workflows = createRoute({
 })
 const workflowRoute = <T extends string>(path: T) =>
   createRoute({ getParentRoute: () => workflows, path })
+const integrations = createRoute({
+  getParentRoute: child,
+  path: 'integrations',
+  component: IntegrationsPage,
+})
 const users = createRoute({
   getParentRoute: child,
   path: 'users',
@@ -121,6 +127,7 @@ const routeTree = root.addChildren([
     workflowRoute('$id/edit'),
     workflowRoute('$id/requirements'),
   ]),
+  integrations,
   users.addChildren([account]),
   inventory.addChildren([
     inventoryRoute('instruments'),

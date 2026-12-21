@@ -37,6 +37,8 @@ jobs:
         working-directory: backend
         env:
           DATABASE_URL: postgresql+psycopg://postgres:disposable@127.0.0.1:5432/postgres
+          OPENLIMS_WEBHOOK_KEY: disposable-webhook-key-only-for-ci-testing
+          OPENLIMS_WEBHOOK_CI: "1"
           OPENLIMS_DEMO_MODE: '1'
           OPENLIMS_TEST_URL: http://127.0.0.1:55982
           OPENLIMS_ORIGIN: http://127.0.0.1:55982

@@ -41,6 +41,9 @@ def initialize() -> None:
             cursor.execute(
                 "GRANT UPDATE ON lab_users, samples, workflows, workflow_runs, reagent_lots, instruments TO openlims_app"
             )
+            cursor.execute("GRANT INSERT ON integration_events, webhook_audit, webhook_delivery_attempts TO openlims_app")
+            cursor.execute("GRANT INSERT, UPDATE ON webhook_endpoints, webhook_deliveries TO openlims_app")
+            cursor.execute("GRANT INSERT, DELETE ON webhook_subscriptions TO openlims_app")
             cursor.execute("GRANT DELETE ON auth_sessions TO openlims_app")
             cursor.execute("REVOKE ALL ON alembic_version FROM openlims_app")
             cursor.execute(

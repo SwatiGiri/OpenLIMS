@@ -92,3 +92,14 @@ test(
     assert.equal(new URL(page.url()).pathname, '/workflows/new')
   },
 )
+
+test('admin can open webhook subscriptions after sign-in', { skip }, async (t) => {
+  const page = await workspace(t, '/integrations', 'admin')
+  await page.getByRole('heading', { name: 'Integrations' }).waitFor()
+  await page.getByRole('button', { name: 'Add endpoint' }).click()
+  for (const event of ['sample.registered', 'workflow.published', 'batch.created']) {
+    await page.getByRole('checkbox', { name: event, exact: true }).check()
+  }
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+})

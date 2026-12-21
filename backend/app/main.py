@@ -21,6 +21,8 @@ from . import (
 )
 from .auth import Admin, CurrentUser, LabOperator
 from .db import Database
+from .integrations import events
+from .integrations.api import router as webhook_router
 from .models import Sample, Workflow, WorkflowEvent, WorkflowRun
 from .schemas import (
     SampleCreate,
@@ -36,6 +38,7 @@ from .workflow import StaleRunError, advance_workflow, assign_workflow
 
 app = FastAPI(title="OpenLIMS")
 app.include_router(auth.router)
+app.include_router(webhook_router)
 app.include_router(batches.router)
 app.include_router(sample_import.router)
 app.include_router(admin.router)
@@ -183,6 +186,7 @@ def publish_workflow_requirements(
     )
     session.add(new_version)
     session.flush()
+    events.definition(session, new_version)
     result = WorkflowView.model_validate(new_version)
     session.commit()
     return result
@@ -218,7 +222,9 @@ def register_sample(
     if sample_id is None:
         raise HTTPException(409, "A sample with this ID already exists.")
 
-    result = sample_detail(get_sample(session, sample_id))
+    sample = get_sample(session, sample_id)
+    events.publish(session, events.registration(sample))
+    result = sample_detail(sample)
     session.commit()
     return result
 
@@ -244,6 +250,7 @@ def start_run(
 
     session.add(assign_workflow(sample, workflow, actor))
     session.flush()
+    events.progress(session, sample)
     result = sample_detail(sample)
     session.commit()
     return result
@@ -265,6 +272,7 @@ def record_transition(
         raise HTTPException(422, str(exc)) from exc
 
     session.flush()
+    events.progress(session, sample)
     result = sample_detail(sample)
     session.commit()
     return result

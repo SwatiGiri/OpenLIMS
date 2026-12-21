@@ -2,8 +2,10 @@ name: openlims
 
 x-backend: &backend
   build: ./backend
+  volumes: ["webhook-key:/app/keys:ro"]
   environment: &backend-environment
     DATABASE_URL: postgresql+psycopg://openlims:openlims@db:5432/openlims
+    OPENLIMS_WEBHOOK_KEY_FILE: /app/keys/signing
     OPENLIMS_DEMO_MODE: "1"
     OPENLIMS_LAB_TIMEZONE: ${OPENLIMS_LAB_TIMEZONE:-UTC}
 
@@ -24,7 +26,8 @@ services:
 
   migrate:
     <<: *backend
-    command: ["sh", "-ec", "alembic upgrade head && python -m app.seed --examples"]
+    volumes: ["webhook-key:/app/keys"]
+    command: ["sh", "-ec", "umask 077; test -s keys/signing || python -c 'import secrets; print(secrets.token_hex(32))' > keys/signing; alembic upgrade head && python -m app.seed --examples"]
     depends_on:
       db:
         condition: service_healthy
@@ -46,6 +49,14 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.integrations.worker"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   web:
     build:
       context: ./frontend
@@ -60,3 +71,4 @@ services:
 
 volumes:
   postgres-data:
+  webhook-key:
